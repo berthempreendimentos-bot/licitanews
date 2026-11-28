@@ -77,8 +77,8 @@ const GRAV: Record<string, { tag: string; borda: string; nome: string }> = {
 const prazoImportante = (evento: string) => /envio|proposta|disputa|lance|abertura|sess[aã]o|habilita/i.test(evento) && !/esclarec|impugna/i.test(evento);
 
 const SECOES: [string, string][] = [
-  ["prazos", "Prazos"], ["habilitacao", "Habilitação"], ["riscos", "Riscos"], ["declaracoes", "Declarações"],
-  ["proposta", "Proposta e execução"], ["itens", "Itens"], ["checklist", "Checklist"],
+  ["prazos", "Prazos"], ["habilitacao", "Habilitação"], ["declaracoes", "Declarações"],
+  ["proposta", "Proposta"], ["itens", "Itens"], ["riscos", "Riscos"], ["impugnacao", "Impugnação"], ["checklist", "Checklist"],
 ];
 
 /** Exibe o resultado estruturado da análise de edital. */
@@ -175,45 +175,6 @@ export function AnaliseView({ r, escolhidos = [], onEscolher }: { r: ResultadoEd
         </div>
       </Secao>
 
-      <Secao id="riscos" titulo="Riscos" icon={AlertTriangle} extra={riscosAltos > 0 && <span className="badge bg-red-600 text-white">{riscosAltos} alto{riscosAltos > 1 ? "s" : ""}</span>}>
-        {!riscos.length && <p className="text-sm text-muted">Nenhum risco relevante apontado.</p>}
-        <ul className="grid gap-3 md:grid-cols-2">
-          {riscos.map((x, i) => {
-            const cor = GRAV[x.gravidade] ?? GRAV.baixa;
-            const { texto } = semReferencia(x.ponto);
-            return (
-              <li key={i} className={`flex flex-col rounded-xl border border-border border-t-4 bg-surface p-3.5 text-sm break-inside-avoid ${cor.borda}`}>
-                <div className="flex items-center gap-2">
-                  <span className={`badge ${cor.tag}`}>{cor.nome}</span>
-                  <Ref v={x.pagina} />
-                </div>
-                <div className="mt-2 font-semibold leading-snug">{texto}</div>
-                <div className="mt-2.5 flex-1 rounded-lg bg-bg/70 p-2.5 leading-relaxed text-muted">
-                  <span className="font-semibold text-brand">O que fazer: </span>{x.recomendacao}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      </Secao>
-
-      <Secao titulo="Pontos para impugnação" icon={Gavel} extra={<span className="text-xs font-normal text-muted">{r.pontos_impugnacao?.length ?? 0}</span>}>
-        {!r.pontos_impugnacao?.length && <p className="text-sm text-muted">Nenhum ponto com base legal identificado.</p>}
-        <ul className="grid gap-3 md:grid-cols-2">
-          {r.pontos_impugnacao?.map((x, i) => {
-            const { texto } = semReferencia(x.ponto);
-            return (
-              <li key={i} className="flex flex-col rounded-xl border border-border bg-surface p-3.5 text-sm break-inside-avoid">
-                <div className="font-semibold leading-snug">{texto}<Ref v={x.pagina} /></div>
-                <div className="mt-2.5 flex-1 rounded-lg bg-bg/70 p-2.5 leading-relaxed text-muted">
-                  <span className="font-semibold text-brand">Fundamento: </span>{x.fundamento}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      </Secao>
-
       <Secao id="declaracoes" titulo="Declarações exigidas" icon={FileCheck2} extra={<span className="text-xs font-normal text-muted">{r.declaracoes?.length ?? 0} declarações</span>}>
         {!r.declaracoes?.length && <p className="text-sm text-muted">Não informado.</p>}
         <ol className="grid gap-3 md:grid-cols-2">
@@ -252,6 +213,45 @@ export function AnaliseView({ r, escolhidos = [], onEscolher }: { r: ResultadoEd
       </div>
 
       <LotesEdital r={r} escolhidos={escolhidos} onEscolher={onEscolher} />
+
+      <Secao id="riscos" titulo="Riscos" icon={AlertTriangle} extra={riscosAltos > 0 && <span className="badge bg-red-600 text-white">{riscosAltos} alto{riscosAltos > 1 ? "s" : ""}</span>}>
+        {!riscos.length && <p className="text-sm text-muted">Nenhum risco relevante apontado.</p>}
+        <ul className="grid gap-3 md:grid-cols-2">
+          {riscos.map((x, i) => {
+            const cor = GRAV[x.gravidade] ?? GRAV.baixa;
+            const { texto } = semReferencia(x.ponto);
+            return (
+              <li key={i} className={`flex flex-col rounded-xl border border-border border-t-4 bg-surface p-3.5 text-sm break-inside-avoid ${cor.borda}`}>
+                <div className="flex items-center gap-2">
+                  <span className={`badge ${cor.tag}`}>{cor.nome}</span>
+                  <Ref v={x.pagina} />
+                </div>
+                <div className="mt-2 font-semibold leading-snug">{texto}</div>
+                <div className="mt-2.5 flex-1 rounded-lg bg-bg/70 p-2.5 leading-relaxed text-muted">
+                  <span className="font-semibold text-brand">O que fazer: </span>{x.recomendacao}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </Secao>
+
+      <Secao id="impugnacao" titulo="Pontos para impugnação" icon={Gavel} extra={<span className="text-xs font-normal text-muted">{r.pontos_impugnacao?.length ?? 0}</span>}>
+        {!r.pontos_impugnacao?.length && <p className="text-sm text-muted">Nenhum ponto com base legal identificado.</p>}
+        <ul className="grid gap-3 md:grid-cols-2">
+          {r.pontos_impugnacao?.map((x, i) => {
+            const { texto } = semReferencia(x.ponto);
+            return (
+              <li key={i} className="flex flex-col rounded-xl border border-border bg-surface p-3.5 text-sm break-inside-avoid">
+                <div className="font-semibold leading-snug">{texto}<Ref v={x.pagina} /></div>
+                <div className="mt-2.5 flex-1 rounded-lg bg-bg/70 p-2.5 leading-relaxed text-muted">
+                  <span className="font-semibold text-brand">Fundamento: </span>{x.fundamento}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </Secao>
 
       <Secao id="checklist" titulo="Checklist para participar" icon={ListChecks} extra={<span className="text-xs font-normal text-muted">{r.checklist?.length ?? 0} passos</span>}>
         <ol className="grid gap-3 md:grid-cols-2">

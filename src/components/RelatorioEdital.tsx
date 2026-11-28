@@ -165,31 +165,6 @@ export function RelatorioConteudo({ r, titulo, fonte, data, escolhidos = [] }: P
         ))}
       </div>
 
-      {riscos.length > 0 && (
-        <>
-          <T cor="rel-vermelho">Riscos</T>
-          <ul className="rel-ul rel-riscos">
-            {riscos.map((x, i) => (
-              <li key={i}>
-                <span className={`rel-tag rel-${x.gravidade}`}>{x.gravidade === "media" ? "média" : x.gravidade}</span> <b>{semRef(x.ponto).texto}</b><R v={x.pagina} />
-                <div className="rel-muted">→ {x.recomendacao}</div>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-
-      {r.pontos_impugnacao?.length > 0 && (
-        <>
-          <T cor="rel-roxo">Pontos para impugnação</T>
-          <ul className="rel-ul">
-            {r.pontos_impugnacao.map((x, i) => (
-              <li key={i}><b>{semRef(x.ponto).texto}</b><R v={x.pagina} /><div className="rel-muted">{x.fundamento}</div></li>
-            ))}
-          </ul>
-        </>
-      )}
-
       {r.declaracoes?.length > 0 && (
         <>
           <T>Declarações ({r.declaracoes.length})</T>
@@ -242,6 +217,31 @@ export function RelatorioConteudo({ r, titulo, fonte, data, escolhidos = [] }: P
         <>
           <T>Itens ({r.itens.length})</T>
           <TabelaItensRel grupos={[{ nome: "", total: "", itens: r.itens }]} />
+        </>
+      )}
+
+      {riscos.length > 0 && (
+        <>
+          <T cor="rel-vermelho">Riscos</T>
+          <ul className="rel-ul rel-riscos">
+            {riscos.map((x, i) => (
+              <li key={i}>
+                <span className={`rel-tag rel-${x.gravidade}`}>{x.gravidade === "media" ? "média" : x.gravidade}</span> <b>{semRef(x.ponto).texto}</b><R v={x.pagina} />
+                <div className="rel-muted">→ {x.recomendacao}</div>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      {r.pontos_impugnacao?.length > 0 && (
+        <>
+          <T cor="rel-roxo">Pontos para impugnação</T>
+          <ul className="rel-ul">
+            {r.pontos_impugnacao.map((x, i) => (
+              <li key={i}><b>{semRef(x.ponto).texto}</b><R v={x.pagina} /><div className="rel-muted">{x.fundamento}</div></li>
+            ))}
+          </ul>
         </>
       )}
 
