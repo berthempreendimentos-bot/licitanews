@@ -12,7 +12,7 @@ import { baixarPastaZip, enviarPdf, removerPdf, UploadPdf, VisualizarPdf, type A
 import { IALendo } from "@/components/IALendo";
 import { AnalisesSalvas } from "@/components/AnalisesSalvas";
 import { db, newId, useCollection, useEmpresa } from "@/lib/store";
-import { cabecalhosIA, iaDaEmpresa } from "@/lib/ia";
+import { cabecalhosIA, iaDaEmpresa, nomeProvedor } from "@/lib/ia";
 import { dataBR, diasAte, nowIso } from "@/lib/format";
 import { TIPOS_DOCUMENTO, type AnaliseEdital, type DocumentoEmpresa, type PastaDocumentos } from "@/lib/types";
 
@@ -513,7 +513,7 @@ function AnalisarEdital({ onPronta, pncpInicial }: { onPronta: (a: AnaliseEdital
       <div>
         <div className="font-bold text-brand flex items-center gap-2">
           <Sparkles size={16} /> Analise de edital com IA
-          <span className="badge bg-bg text-muted !font-medium">{ia.provedor === "gemini" ? `Google Gemini · ${ia.gemini_modelo}` : "Claude"}</span>
+          <span className="badge bg-bg text-muted !font-medium">{nomeProvedor(ia)}</span>
           <Link href="/configuracoes#ia" className="ml-auto text-xs font-semibold text-accent">Trocar IA</Link>
         </div>
         <p className="mt-1 text-sm text-muted">A IA le o edital e devolve: resumo para decisao, dados gerais, itens, exigencias de habilitacao, declaracoes, prazos, riscos, pontos de impugnacao e um checklist.</p>
@@ -527,7 +527,7 @@ function AnalisarEdital({ onPronta, pncpInicial }: { onPronta: (a: AnaliseEdital
         <button type="button" onClick={() => inputRef.current?.click()} className="w-full rounded-xl border-2 border-dashed border-border px-4 py-6 text-center hover:border-black/40">
           <FileUp className="mx-auto mb-1" size={20} />
           <div className="text-sm font-semibold">{arquivos.length ? arquivos.map((f) => f.name).join(", ") : "Clique para enviar o PDF do edital (e anexos)"}</div>
-          <div className="text-xs text-muted">Ate 25 MB no total</div>
+          <div className="text-xs text-muted">Ate {ia.provedor === "gemini" ? 14 : 25} MB no total</div>
         </button>
       </div>
       <div className="text-center text-xs font-semibold text-muted">— ou —</div>
@@ -535,7 +535,7 @@ function AnalisarEdital({ onPronta, pncpInicial }: { onPronta: (a: AnaliseEdital
       {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm font-semibold text-red-700">{error}</div>}
       {loading ? (
         <IALendo origem={pncp.trim() ? "pncp" : arquivos.length ? "arquivo" : "texto"}
-          provedor={ia.provedor === "gemini" ? `Google Gemini · ${ia.gemini_modelo}` : "Claude"} />
+          provedor={nomeProvedor(ia)} />
       ) : (
         <button className="btn btn-primary w-full justify-center">
           <Sparkles size={14} /> Analisar com IA

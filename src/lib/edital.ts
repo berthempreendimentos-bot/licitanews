@@ -1,8 +1,8 @@
 import { gerarJsonIA, type IAEscolhida } from "./iaServidor";
 
 /**
- * Análise de edital com IA (Claude, com a chave do servidor, ou Google Gemini, com a chave da empresa): lê o PDF (ou o texto) e devolve um JSON
- * estruturado com dados gerais, itens, exigências de habilitação, prazos,
+ * Análise de edital com IA (Claude, com a chave do servidor, ou Google Gemini / DeepSeek, com a chave da empresa):
+ * lê o PDF (ou o texto) e devolve um JSON estruturado com dados gerais, itens, exigências de habilitação, prazos,
  * riscos e pontos de impugnação.
  */
 

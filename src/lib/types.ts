@@ -95,13 +95,16 @@ export type DadosProposta = {
   conta: string;
 };
 
-export type ProvedorIA = "claude" | "gemini";
+export type ProvedorIA = "claude" | "gemini" | "deepseek";
 
 export type ConfigIA = {
   provedor: ProvedorIA;
   /** Chave da API do Google Gemini (Google AI Studio). Fica nos dados da empresa e vai ao servidor só na hora de usar a IA. */
   gemini_key: string;
   gemini_modelo: string;
+  /** Chave da API do DeepSeek (platform.deepseek.com). Fica nos dados da empresa e vai ao servidor só na hora de usar a IA. */
+  deepseek_key: string;
+  deepseek_modelo: string;
 };
 
 export type SomAlarme = "sirene" | "bipe" | "campainha";

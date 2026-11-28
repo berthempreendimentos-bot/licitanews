@@ -38,8 +38,10 @@ export function IAStatus() {
   }, []);
 
   const ia = iaDaEmpresa(empresa);
-  const ligada = ia.provedor === "gemini" ? !!ia.gemini_key.trim() : !!claudeNoServidor;
-  const nome = ia.provedor === "gemini" ? "Google Gemini" : "Claude";
+  const ligada = ia.provedor === "gemini" ? !!ia.gemini_key.trim()
+    : ia.provedor === "deepseek" ? !!ia.deepseek_key.trim()
+    : !!claudeNoServidor;
+  const nome = ia.provedor === "gemini" ? "Google Gemini" : ia.provedor === "deepseek" ? "DeepSeek" : "Claude";
   const dica = ligada ? `IA ligada · ${nome}` : `IA desligada · configure em Configurações`;
 
   return (

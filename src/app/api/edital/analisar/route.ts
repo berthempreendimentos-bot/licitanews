@@ -45,6 +45,7 @@ export async function POST(req: Request) {
   if ("erro" in escolha) return NextResponse.json({ error: escolha.erro }, { status: escolha.status });
   const { ia } = escolha;
   // O Gemini aceita até ~20 MB por pedido com os PDFs embutidos (base64 aumenta ~33%).
+  // O DeepSeek envia os PDFs para a conta do cliente: o parsing aceita até 100 MB por documento.
   const limite = ia.provedor === "gemini" ? 14 * 1024 * 1024 : MAX_BYTES;
   const form = await req.formData().catch(() => null);
   if (!form) return NextResponse.json({ error: "Envio inválido." }, { status: 400 });

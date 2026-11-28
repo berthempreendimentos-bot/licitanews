@@ -1,28 +1,39 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { GeminiError, gerarJson as gerarJsonGemini, pesquisarComGemini } from "./gemini";
-import { GEMINI_MODELO_PADRAO } from "./ia";
+import { DeepSeekError, apagarArquivo, enviarArquivo, gerarJson as gerarJsonDeepSeek, pesquisarComDeepSeek } from "./deepseek";
+import { DEEPSEEK_MODELO_PADRAO, GEMINI_MODELO_PADRAO } from "./ia";
 
 /**
  * IA no servidor: gera um JSON que segue o schema, com o provedor escolhido em Configurações.
  * - Claude: chave do servidor (ANTHROPIC_API_KEY), claude-opus-5-5 com fallback do servidor em caso de recusa.
  * - Gemini: chave da empresa, enviada pelo navegador a cada pedido.
+ * - DeepSeek: chave da empresa, enviada pelo navegador a cada pedido.
  */
 
 export class IAError extends Error {}
 
-export type IAEscolhida = { provedor: "claude" } | { provedor: "gemini"; key: string; modelo: string };
+export type IAEscolhida =
+  | { provedor: "claude" }
+  | { provedor: "gemini"; key: string; modelo: string }
+  | { provedor: "deepseek"; key: string; modelo: string };
 
 export const claudeConfigurado = () => !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
 
-/** Lê o provedor dos cabeçalhos (x-ia-provedor, x-gemini-key, x-gemini-modelo). Devolve a mensagem de erro se não der para usar. */
+/** Lê o provedor dos cabeçalhos (x-ia-provedor, x-gemini-key, x-deepseek-key). Devolve a mensagem de erro se não der para usar. */
 export function iaDoPedido(req: Request): { ia: IAEscolhida } | { erro: string; status: number } {
-  if (req.headers.get("x-ia-provedor") === "gemini") {
+  const provedor = req.headers.get("x-ia-provedor");
+  if (provedor === "gemini") {
     const key = req.headers.get("x-gemini-key")?.trim() || "";
     if (!key) return { erro: "Gemini escolhido, mas sem chave: cole a chave da API em Configurações → Inteligência artificial.", status: 400 };
     return { ia: { provedor: "gemini", key, modelo: req.headers.get("x-gemini-modelo")?.trim() || GEMINI_MODELO_PADRAO } };
   }
+  if (provedor === "deepseek") {
+    const key = req.headers.get("x-deepseek-key")?.trim() || "";
+    if (!key) return { erro: "DeepSeek escolhido, mas sem chave: cole a chave da API em Configurações → Inteligência artificial.", status: 400 };
+    return { ia: { provedor: "deepseek", key, modelo: req.headers.get("x-deepseek-modelo")?.trim() || DEEPSEEK_MODELO_PADRAO } };
+  }
   if (!claudeConfigurado()) {
-    return { erro: "IA não configurada: escolha o Google Gemini em Configurações → Inteligência artificial, ou defina ANTHROPIC_API_KEY no .env.local do servidor e reinicie.", status: 503 };
+    return { erro: "IA não configurada: escolha o Google Gemini ou o DeepSeek em Configurações → Inteligência artificial, ou defina ANTHROPIC_API_KEY no .env.local do servidor e reinicie.", status: 503 };
   }
   return { ia: { provedor: "claude" } };
 }
@@ -93,8 +104,39 @@ async function comGemini<T>(p: PedidoIA, ia: { key: string; modelo: string }): P
   }
 }
 
+/**
+ * DeepSeek: os PDFs vão para a conta do cliente (upload + parsing) e entram no chat por file_id;
+ * o DeepSeek não aceita PDF embutido no corpo da requisição.
+ */
+async function comDeepSeek<T>(p: PedidoIA, ia: { key: string; modelo: string }): Promise<T> {
+  const arquivos: { id: string; nome: string }[] = [];
+  try {
+    for (const d of p.pdfs ?? []) {
+      arquivos.push({ id: await enviarArquivo(ia.key, d.nome, d.base64), nome: d.nome });
+    }
+    return await gerarJsonDeepSeek<T>({
+      key: ia.key,
+      modelo: ia.modelo,
+      sistema: p.sistema,
+      texto: p.texto,
+      schema: p.schema,
+      esforco: p.esforco ?? "high",
+      arquivos,
+    });
+  } catch (e) {
+    if (e instanceof DeepSeekError) throw new IAError(e.message);
+    if (e instanceof Error && e.name === "TimeoutError") throw new IAError("O DeepSeek demorou demais para responder. Tente de novo ou use um modelo mais rápido.");
+    throw e;
+  } finally {
+    // Apaga os arquivos enviados para não ficar guardado na conta do cliente.
+    for (const a of arquivos) await apagarArquivo(ia.key, a.id);
+  }
+}
+
 export function gerarJsonIA<T>(ia: IAEscolhida, pedido: PedidoIA): Promise<T> {
-  return ia.provedor === "gemini" ? comGemini<T>(pedido, ia) : comClaude<T>(pedido);
+  if (ia.provedor === "gemini") return comGemini<T>(pedido, ia);
+  if (ia.provedor === "deepseek") return comDeepSeek<T>(pedido, ia);
+  return comClaude<T>(pedido);
 }
 
 // ===== Pesquisa na internet (Claude com web search / Gemini com Google Search) =====
@@ -148,6 +190,16 @@ async function pesquisarComClaude<T>(sistema: string, texto: string): Promise<{ 
 
 export async function pesquisarNaWeb<T>(ia: IAEscolhida, sistema: string, texto: string): Promise<{ dados: T; fontes: Fonte[]; semBusca?: boolean }> {
   if (ia.provedor === "claude") return pesquisarComClaude<T>(sistema, texto);
+  if (ia.provedor === "deepseek") {
+    try {
+      const r = await pesquisarComDeepSeek(ia, sistema, texto);
+      return { dados: jsonDoTexto<T>(r.texto), fontes: r.fontes };
+    } catch (e) {
+      if (e instanceof DeepSeekError) throw new IAError(e.message);
+      if (e instanceof Error && e.name === "TimeoutError") throw new IAError("O DeepSeek demorou demais na pesquisa. Tente com menos itens.");
+      throw e;
+    }
+  }
   try {
     try {
       const r = await pesquisarComGemini(ia, sistema, texto);

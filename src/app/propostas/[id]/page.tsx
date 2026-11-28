@@ -9,7 +9,7 @@ import {
 import { Empty } from "@/components/ui";
 import { db, newId, useCollection, useEmpresa } from "@/lib/store";
 import { dataBR, diasAte, nowIso } from "@/lib/format";
-import { cabecalhosIA, iaDaEmpresa } from "@/lib/ia";
+import { cabecalhosIA, iaDaEmpresa, nomeProvedor } from "@/lib/ia";
 import { analiseTemMaisItens, itensIntocados, COR_STATUS, condicoesDaAnalise, csvProposta, descontoItem, estimadoItem, itensDaAnalise, moeda, refItem, totais, totalItem } from "@/lib/proposta";
 import { corDoLote } from "@/lib/lotes";
 import { STATUS_PROPOSTA, type AnaliseEdital, type ItemProposta, type PesquisaItem, type Proposta, type RevisaoProposta } from "@/lib/types";
@@ -645,7 +645,7 @@ export default function EditorProposta() {
           <section className="card p-4">
             <div className="flex items-center gap-2">
               <h2 className="font-bold text-brand flex-1 flex items-center gap-2"><Sparkles size={16} /> Inteligência artificial</h2>
-              <Link href="/configuracoes#ia" className="text-[11px] font-semibold text-muted hover:text-brand">{ia.provedor === "gemini" ? `Gemini · ${ia.gemini_modelo}` : "Claude"}</Link>
+              <Link href="/configuracoes#ia" className="text-[11px] font-semibold text-muted hover:text-brand">{nomeProvedor(ia)}</Link>
             </div>
             <div className="mt-3 grid gap-2">
               {botaoIA("descricoes", Wand2, "Descrever itens ofertados")}
