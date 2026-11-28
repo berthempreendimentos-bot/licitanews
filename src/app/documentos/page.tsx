@@ -516,7 +516,7 @@ function AnalisarEdital({ onPronta, pncpInicial }: { onPronta: (a: AnaliseEdital
           <span className="badge bg-bg text-muted !font-medium">{nomeProvedor(ia)}</span>
           <Link href="/configuracoes#ia" className="ml-auto text-xs font-semibold text-accent">Trocar IA</Link>
         </div>
-        <p className="mt-1 text-sm text-muted">A IA le o edital e devolve: resumo para decisao, dados gerais, itens, exigencias de habilitacao, declaracoes, prazos, riscos, pontos de impugnacao e um checklist.</p>
+        <p className="mt-1 text-sm text-muted">A IA le o edital e devolve: resumo para decisao, dados gerais, itens, exigencias de habilitacao, declaracoes, prazos, proposta, riscos, pontos de impugnacao e um checklist.</p>
       </div>
       <label className="block text-xs font-semibold text-muted">Link da licitacao no PNCP (o sistema baixa o edital e o termo de referencia)
         <input className="input mt-1" placeholder="https://pncp.gov.br/app/editais/00000000000000/2026/123" value={pncp} onChange={(e) => setPncp(e.target.value)} />
