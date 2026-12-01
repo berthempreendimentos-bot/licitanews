@@ -131,10 +131,10 @@ body {
 .rel-ul li::marker { color: var(--rel-azul); }
 .rel-ol { list-style: decimal; }
 .rel-ol li::marker { color: var(--rel-azul); font-weight: 800; }
-.rel-check li::marker { color: var(--rel-verde); }
 .rel-ul li, .rel-ol li { margin-bottom: 1.5pt; break-inside: avoid; }
-.rel-riscos { list-style: none; padding-left: 0; }
-.rel-riscos li { margin-bottom: 3pt; }
+.rel-riscos { list-style: none; padding-left: 0; padding-bottom: 8pt; }
+.rel-riscos li { margin-bottom: 5pt; break-inside: avoid; }
+.rel-riscos li:last-child { margin-bottom: 0; }
 .rel-tag { display: inline-block; font-size: 6.5pt; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; padding: .5pt 4pt; border-radius: 2pt; vertical-align: 1pt; }
 .rel-alta { background: var(--rel-vermelho); color: #fff; }
 .rel-media { background: var(--rel-ambar-claro); color: var(--rel-ambar); }

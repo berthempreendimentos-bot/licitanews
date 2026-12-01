@@ -245,13 +245,6 @@ export function RelatorioConteudo({ r, titulo, fonte, data, escolhidos = [] }: P
         </>
       )}
 
-      {r.checklist?.length > 0 && (
-        <>
-          <T cor="rel-verde">Checklist</T>
-          <ol className="rel-ol rel-2col rel-check">{r.checklist.map((c, i) => <li key={i}>{c}</li>)}</ol>
-        </>
-      )}
-
       <footer className="rel-rodape">Fonte: {fonte} · Gerado pelo PEPPACORP LICITA com IA. Confira no edital original antes de decidir ou impugnar.</footer>
     </div>
   );
