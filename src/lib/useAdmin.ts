@@ -4,6 +4,23 @@ import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
 
 /**
+ * O id do usuário logado (para a extensão saber de quem são os alarmes). null enquanto confere.
+ */
+export function useUserId(): string | null {
+  const [uid, setUid] = useState<string | null>(null);
+  useEffect(() => {
+    if (!supabase) return;
+    let vivo = true;
+    (async () => {
+      const { data } = await supabase.auth.getSession();
+      if (vivo) setUid(data.session?.user.id ?? null);
+    })();
+    return () => { vivo = false; };
+  }, []);
+  return uid;
+}
+
+/**
  * O usuário logado é administrador (app_metadata.role = "admin")? null enquanto confere.
  * Sem Supabase (modo demonstração, só em desenvolvimento) não há login: tudo liberado.
  */

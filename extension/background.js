@@ -11,7 +11,7 @@ chrome.storage.onChanged.addListener((m, area) => { if (area === 'local' && m.pe
 const ehPeppacorp = (url) => !!url && (BRIDGE_HOSTS.test(url) || (!!servidorOrigem && originOf(url) === servidorOrigem));
 
 async function getConfig() {
-  const cfg = await chrome.storage.local.get(['peppa_server', 'peppa_key']);
+  const cfg = await chrome.storage.local.get(['peppa_server', 'peppa_key', 'peppa_user_id']);
   let server = (cfg && cfg.peppa_server) ? String(cfg.peppa_server).trim().replace(/\/+$/, '') : '';
   if (!server) {
     try {
@@ -21,7 +21,11 @@ async function getConfig() {
     } catch (e) {}
   }
   if (!server) server = 'http://localhost:3000';
-  return { peppa_server: server, peppa_key: cfg && cfg.peppa_key };
+  return {
+    peppa_server: server,
+    peppa_key: cfg && cfg.peppa_key,
+    peppa_user_id: (cfg && cfg.peppa_user_id) || '',
+  };
 }
 
 function originOf(url) {
@@ -249,15 +253,34 @@ chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'peppa-avisos') buscar
 async function buscarAvisos() {
   const cfg = await getConfig();
   if (!cfg.peppa_server || !cfg.peppa_key) return;
-  const { peppa_avisos_desde: desde } = await chrome.storage.local.get('peppa_avisos_desde');
-  const url = cfg.peppa_server.replace(/\/+$/, '') + '/api/monitoramento/avisos' + (desde ? '?desde=' + encodeURIComponent(desde) : '');
-  const r = await fetch(url, { headers: { 'x-ingest-key': cfg.peppa_key } });
+  const { peppa_avisos_desde: desde, peppa_avisos_id: idCursor } = await chrome.storage.local.get(['peppa_avisos_desde', 'peppa_avisos_id']);
+  // O cursor é composto: o `desde` (created_at cru do banco) e o id da última linha.
+  // Só o `desde` perde os avisos que nasceram no mesmo instante.
+  const q = [];
+  if (desde) q.push('desde=' + encodeURIComponent(desde));
+  if (idCursor) q.push('id=' + encodeURIComponent(idCursor));
+  const url = cfg.peppa_server.replace(/\/+$/, '') + '/api/monitoramento/avisos' + (q.length ? '?' + q.join('&') : '');
+  const headers = { 'x-ingest-key': cfg.peppa_key };
+  // A chave de ingestão pode ser compartilhada por várias contas: o id diz de quem são os avisos.
+  if (cfg.peppa_user_id) headers['x-user-id'] = cfg.peppa_user_id;
+  const r = await fetch(url, { headers });
   if (!r.ok) return;
   const d = await r.json();
-  if (d.desde) await chrome.storage.local.set({ peppa_avisos_desde: d.desde });
+  const guardado = {};
+  if (d.desde) guardado.peppa_avisos_desde = d.desde;
+  if (d.id !== undefined) guardado.peppa_avisos_id = d.id;
+  if (Object.keys(guardado).length) await chrome.storage.local.set(guardado);
   const porCompra = {};
-  for (const x of d.disparos || []) (porCompra[x.codigo_compra] = porCompra[x.codigo_compra] || []).push(x);
-  for (const codigo of Object.keys(porCompra)) avisar(codigo, { disparos: porCompra[codigo], alertas: d.alertas });
+  for (const x of d.disparos || []) {
+    // Na união (sem id de usuário), cada aviso traz a configuração do seu dono.
+    (porCompra[x.codigo_compra] = porCompra[x.codigo_compra] || []).push(x);
+  }
+  for (const codigo of Object.keys(porCompra)) {
+    // Cada aviso é avisado com a SUA configuração (som, volume, eventos).
+    for (const dsp of porCompra[codigo]) {
+      avisar(codigo, { disparos: [dsp], alertas: dsp.alertas || d.alertas });
+    }
+  }
 }
 
 // Clicar no pop-up (ou no botão) silencia; o clique no corpo também leva para o PEPPACORP.
@@ -309,8 +332,11 @@ chrome.runtime.onMessage.addListener((req, sender, sendResponse) => {
     const server = req.server ? String(req.server).trim().replace(/\/+$/, '') : null;
     const toSave = { peppa_key: key };
     if (server) toSave.peppa_server = server;
+    // O id do usuário: a chave de ingestão pode ser compartilhada por várias contas.
+    const userId = req.userId ? String(req.userId).trim() : '';
+    if (userId) toSave.peppa_user_id = userId;
     // Outra conta/servidor: os avisos recomeçam a partir de agora.
-    chrome.storage.local.remove('peppa_avisos_desde');
+    chrome.storage.local.remove(['peppa_avisos_desde', 'peppa_avisos_id']);
     chrome.storage.local.set(toSave, () => {
       const s = toSave.peppa_server || 'http://localhost:3000';
       registrarPonte(s).catch(() => {}).finally(() => { sendResponse({ ok: true }); buscarAvisos().catch(() => {}); });

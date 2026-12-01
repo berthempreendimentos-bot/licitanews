@@ -6,7 +6,7 @@ import { CheckCircle2, Copy, Download, PlugZap, AlertTriangle } from "lucide-rea
 import { PageHeader } from "@/components/ui";
 import { useEmpresa } from "@/lib/store";
 import { isDemo } from "@/lib/supabase";
-import { useAdmin } from "@/lib/useAdmin";
+import { useAdmin, useUserId } from "@/lib/useAdmin";
 
 type ExtInfo = { version: string; server: string | null; keyTail: string | null };
 
@@ -45,6 +45,7 @@ export default function ConectarRobo() {
   const { empresa } = useEmpresa();
   const ext = useExtensao();
   const admin = useAdmin();
+  const userId = useUserId();
   const [origin, setOrigin] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   useEffect(() => setOrigin(window.location.origin), []);
@@ -114,7 +115,12 @@ export default function ConectarRobo() {
               {connected && "Tudo pronto. Abra a compra no Comprasnet para começar a capturar."}
             </p>
             <button className="btn btn-primary mt-3" disabled={!ext || !empresa.ingest_key}
-              onClick={() => { setMsg(null); window.postMessage({ type: "PEPPA_EXT_CONNECT", key: empresa.ingest_key }, window.location.origin); }}>
+              onClick={() => {
+                setMsg(null);
+                // O id do usuário vai junto: a chave de ingestão pode ser compartilhada por
+                // várias contas e a extensão precisa saber de quem são os alarmes.
+                window.postMessage({ type: "PEPPA_EXT_CONNECT", key: empresa.ingest_key, userId }, window.location.origin);
+              }}>
               <PlugZap size={14} /> {connected ? "Reconectar" : "Conectar extensão"}
             </button>
             {msg && <div className={`mt-2 text-xs ${msg.ok ? "text-ok" : "text-danger"}`}>{msg.text}</div>}

@@ -51,7 +51,7 @@
     try {
       if (d.type === 'PEPPA_EXT_PING') { announce(); return; }
       if (d.type === 'PEPPA_EXT_CONNECT') {
-        chrome.runtime.sendMessage({ action: 'peppa_save_config', server: window.location.origin, key: d.key }, function (resp) {
+        chrome.runtime.sendMessage({ action: 'peppa_save_config', server: window.location.origin, key: d.key, userId: d.userId }, function (resp) {
           if (!isContextValid() || (chrome.runtime && chrome.runtime.lastError)) return;
           window.postMessage({ type: 'PEPPA_EXT_CONNECT_RESULT', ok: !!(resp && resp.ok), error: resp && resp.error }, window.location.origin);
         });

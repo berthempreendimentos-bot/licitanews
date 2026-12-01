@@ -64,7 +64,10 @@ export async function GET(req: Request) {
     return NextResponse.json({ monitored: true, has_new: true, last_message_id: null, last_message_time: null });
   }
 
-  const hasNew = !since || lastMsg.id !== since;
+  // O "since" do ciclo é a ÚLTIMA CAPTURA (um horário), não o id de uma mensagem.
+  // Comparar id com horário dava sempre "há novidade" e o ciclo reabria o navegador sem parar.
+  // Agora os dois lados são horários: o da última mensagem salva e o da última captura.
+  const hasNew = temNovidade(since, lastMsg.created_at, lastMsg.id);
 
   console.log(`[ingest-check] compra=${codigo} since=${since ?? "(nenhum)"} lastMsgId=${lastMsg.id} lastMsgTime=${lastMsg.created_at} has_new=${hasNew}`);
 
@@ -74,4 +77,21 @@ export async function GET(req: Request) {
     last_message_id: lastMsg.id,
     last_message_time: lastMsg.created_at ?? null,
   });
+}
+
+/**
+ * Há mensagem mais nova do que a última captura?
+ * - "since" é uma data (a última captura): compara com a data da última mensagem.
+ * - "since" não é uma data (um id de mensagem, vindo de outro chamador): compara os ids.
+ */
+function temNovidade(since: string | null, lastTime: string | null | undefined, lastId: string): boolean {
+  if (!since) return true;
+  const tSince = Date.parse(since);
+  if (!Number.isNaN(tSince)) {
+    const tLast = lastTime ? Date.parse(lastTime) : NaN;
+    // Sem a data da última mensagem, não dá para comparar: assume que há novidade.
+    if (Number.isNaN(tLast)) return true;
+    return tLast > tSince;
+  }
+  return lastId !== since;
 }

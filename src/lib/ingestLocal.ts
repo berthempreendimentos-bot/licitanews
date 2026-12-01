@@ -29,7 +29,8 @@ export function ingestLocal(pregao: Pregao, msgs: Omit<ChatMessage, "evento">[],
     chats.push({ ...m, evento: ev?.evento ?? null });
     const termo = findMention(m.texto, terms);
     if (termo) found.push({ termo_encontrado: termo, texto: m.texto.slice(0, 160) });
-    const d = recente(m.data_hora) ? disparosPara(cfg, m, termo, ev?.evento ?? null) : null;
+    // A hora do card pode não ter vindo do portal: a hora da INGESTÃO serve de referência.
+    const d = recente(m.data_hora, Date.now(), 2 * 60 * 60 * 1000, nowIso()) ? disparosPara(cfg, m, termo, ev?.evento ?? null) : null;
     if (d) disparos.push(d);
     if (termo || ev) {
       const tipoAlerta = termo ? "Menção" : ev!.evento;

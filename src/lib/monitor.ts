@@ -100,12 +100,51 @@ export function alertaCorrespondeConfig(tipo: string, eventos: string[]): boolea
 /**
  * A mensagem é recente o bastante para tocar alarme? (o histórico importado na primeira captura não toca).
  * O portal manda "2026-10-16 11:07:01.800" no horário de Brasília, sem fuso.
+ *
+ * `fallback` (opcional): horário da INGESTÃO, usado só quando o horário da própria mensagem é
+ * desconhecido (a extração do DOM às vezes acha a data mas não a hora). Sem ele, uma mensagem
+ * sem hora confiável é tratada como antiga — e nunca dispara alarme.
  */
-export function recente(dataHora: string | null, agora = Date.now(), janelaMs = 2 * 60 * 60 * 1000) {
+export function recente(
+  dataHora: string | null,
+  agora = Date.now(),
+  janelaMs = 2 * 60 * 60 * 1000,
+  fallback?: string | null,
+) {
   if (!dataHora) return true;
+  if (!horaConfiavel(dataHora)) {
+    // Horário desconhecido: só vale a pena tocar alarme se a mensagem acabou de chegar.
+    if (!fallback) return false;
+    return recente(fallback, agora, janelaMs);
+  }
   const iso = /[zZ]|[+-]\d{2}:?\d{2}$/.test(dataHora) ? dataHora : `${dataHora.replace(" ", "T")}-03:00`;
   const t = Date.parse(iso);
   return Number.isNaN(t) || agora - t <= janelaMs;
+}
+
+/**
+ * O horário da mensagem serve? A extração do DOM preenche "00:00:00" quando não encontra a hora
+ * do card — nesse caso o horário é inventionado e não pode ser usado para medir a recência.
+ */
+export function horaConfiavel(dataHora: string | null): boolean {
+  if (!dataHora) return false;
+  const m = dataHora.match(/(\d{1,2}):(\d{2})/);
+  if (!m) return false;
+  return !(Number(m[1]) === 0 && Number(m[2]) === 0);
+}
+
+/**
+ * A mensagem anuncia uma suspensão de verdade? (e não uma hipótese).
+ * A suspensão NÃO remove a compra do monitoramento: é só um aviso.
+ */
+export function suspensaoConfirmada(texto: string): boolean {
+  const t = (texto || "").toLowerCase();
+  if (!/suspens/.test(t)) return false;
+  // Frases condicionais não são suspensão ("caso a sessão fique suspensa…").
+  if (/\b(caso|se|quando|eventualmente|poder[áa])\b[^.;]{0,120}suspens/.test(t)) return false;
+  // "ficará suspensa" / "permanecerá suspensa" é hipótese do futuro, não o estado atual.
+  if (/\b(ficar[áa]|permanecer[áa]|ser[áa])\s+suspens/.test(t)) return false;
+  return true;
 }
 
 /** Decide quais mensagens novas viram pop-up/alarme, conforme a configuração da empresa. */

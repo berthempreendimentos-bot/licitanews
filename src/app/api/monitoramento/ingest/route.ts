@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { serviceClient } from "@/lib/supabase";
 import { ehAdmin } from "@/lib/adminServidor";
-import { alertaCorrespondeConfig, alertasDaEmpresa, classifyMessage, disparosPara, enriquecer, findMention, normalizeRawMessage, recente, watchTerms } from "@/lib/monitor";
+import { alertaCorrespondeConfig, alertasDaEmpresa, classifyMessage, disparosPara, enriquecer, findMention, normalizeRawMessage, recente, suspensaoConfirmada, watchTerms } from "@/lib/monitor";
 import type { Alert, AlertasChat, ChatMessage, Disparo, Empresa, Pregao } from "@/lib/types";
 
 type Linha = { user_id: string; collection: string; id: string; data: unknown };
@@ -82,30 +82,9 @@ export async function POST(req: Request) {
   const ativos = [...porUsuario].filter(([, p]) => p.status !== "Encerrado");
   if (!ativos.length) return NextResponse.json({ ok: true, encerrado: true, synced: 0 });
 
-  const suspenso = raw.some((m) => /suspens/i.test(JSON.stringify(m)));
-  if (suspenso) {
-    const agora = new Date().toISOString();
-    const rows: Linha[] = [];
-    for (const [uid] of ativos) {
-      const alert: Alert = {
-        id: `alert:suspensao:${codigo}:${uid}`,
-        tipo: "SUSPENSÃO",
-        titulo: `Suspensão — pregão ${codigo}`,
-        mensagem: "A licitação foi suspensa e foi retirada do monitoramento.",
-        prioridade: "Média",
-        lido: false,
-        ref: codigo,
-        created_at: agora,
-      };
-      rows.push({ user_id: uid, collection: "alerts", id: alert.id, data: alert });
-      await sb.from("records").delete().eq("collection", "pregoes").eq("user_id", uid).eq("data->>codigo_compra", codigo);
-    }
-    if (rows.length) {
-      const { error } = await sb.from("records").upsert(rows);
-      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-    }
-    return NextResponse.json({ ok: true, suspenso: true, synced: 0 });
-  }
+  // Suspensão: é só um evento/aviso. A compra CONTINUA no monitoramento — nunca é removida.
+  // (Remover a compra e abortar a ingestão aqui descartava as mensagens, os alertas e o
+  //  "favorita" do lote inteiro, porque /suspens/i casava também "ficará suspensa".)
 
   // Empresa de cada usuário (termos vigiados e configuração dos alertas).
   const empresas = new Map<string, Empresa>([[userId, empresa]]);
@@ -116,7 +95,11 @@ export async function POST(req: Request) {
   }
 
   const msgs = raw.map((r) => normalizeRawMessage(codigo, r)).filter((m): m is Omit<ChatMessage, "evento"> => !!m);
-  console.log(`[ingest] compra=${codigo} raw=${raw.length} validas=${msgs.length} ativos=${ativos.length} ativos_user=${[...ativos.keys()].join(",")}`);
+  // Duas mensagens do mesmo lote podem normalizar para o mesmo id (o portal repete a chave).
+  // O Postgres não aceita duas linhas com a mesma chave primária no mesmo upsert e rejeita
+  // o lote INTEIRO — por isso as mensagens são deduplicadas aqui.
+  const msgsUnicas = dedupeMensagens(msgs);
+  console.log(`[ingest] compra=${codigo} raw=${raw.length} validas=${msgs.length} unicas=${msgsUnicas.length} ativos=${ativos.length} ativos_user=${[...ativos.keys()].join(",")}`);
   const now = new Date().toISOString();
   const rows: Linha[] = [];
   let resposta: { synced: number; mentions: Mencao[]; disparos: Disparo[]; alertas: AlertasChat } = {
@@ -124,7 +107,7 @@ export async function POST(req: Request) {
   };
   let maiorSynced = 0;
   for (const [uid, pregao] of ativos) {
-    const { rows: linhas, ...r } = await processar(sb, uid, empresas.get(uid) ?? EMPRESA_VAZIA, pregao, codigo, msgs, now);
+    const { rows: linhas, ...r } = await processar(sb, uid, empresas.get(uid) ?? EMPRESA_VAZIA, pregao, codigo, msgsUnicas, now);
     rows.push(...linhas);
     maiorSynced = Math.max(maiorSynced, r.synced);
     // Alarme de quem enviou vai na resposta. Os dos outros usuários ficam guardados e a extensão
@@ -132,7 +115,7 @@ export async function POST(req: Request) {
     if (uid === userId) resposta = r;
     else {
       r.disparos.forEach((d, i) => rows.push({
-        user_id: uid, collection: "disparos", id: `disparo:${codigo}:${Date.now()}:${i}`, data: { ...d, codigo_compra: codigo },
+        user_id: uid, collection: "disparos", id: `disparo:${uid}:${codigo}:${now}:${i}`, data: { ...d, codigo_compra: codigo },
       }));
     }
   }
@@ -141,10 +124,47 @@ export async function POST(req: Request) {
   const mensagens = Math.min(...ativos.map(([, p]) => p.mensagens || 0));
 
   if (rows.length) {
-    const { error } = await sb.from("records").upsert(rows);
+    // Rede de segurança: nunca enviar duas linhas com a mesma chave primária no mesmo upsert.
+    const { error } = await sb.from("records").upsert(dedupeLinhas(rows));
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   }
   return NextResponse.json({ ok: true, ...resposta, mensagens });
+}
+
+/** Mantém uma só versão de cada mensagem (a mais completa) quando o lote repete a mesma chave. */
+function dedupeMensagens(msgs: Omit<ChatMessage, "evento">[]): Omit<ChatMessage, "evento">[] {
+  const porId = new Map<string, Omit<ChatMessage, "evento">>();
+  for (const m of msgs) {
+    const ant = porId.get(m.id);
+    if (!ant) { porId.set(m.id, m); continue; }
+    // Vence a que tem mais texto e mais dados de origem.
+    const melhor =
+      (m.texto?.length ?? 0) > (ant.texto?.length ?? 0) ||
+      (!!m.raw && !ant.raw) ||
+      (m.item != null && ant.item == null);
+    if (melhor) porId.set(m.id, m);
+  }
+  return [...porId.values()];
+}
+
+/**
+ * Rede de segurança do upsert: uma linha por chave primária (user_id, collection, id).
+ * Sem isto, duas linhas com a mesma chave fazem o Postgres recusar o lote inteiro
+ * ("ON CONFLICT DO UPDATE command cannot affect row a second time") e nada é gravado.
+ */
+function dedupeLinhas(rows: Linha[]): Linha[] {
+  const porChave = new Map<string, Linha>();
+  for (const r of rows) {
+    const chave = `${r.user_id}|${r.collection}|${r.id}`;
+    const ant = porChave.get(chave);
+    if (!ant) { porChave.set(chave, r); continue; }
+    // Mescla os campos: o valor mais recente (o último) ganha, mas nenhum campo se perde.
+    const dados = (ant.data && typeof ant.data === "object" && !Array.isArray(ant.data))
+      ? { ...(ant.data as Record<string, unknown>), ...(r.data as Record<string, unknown>) }
+      : r.data;
+    porChave.set(chave, { ...r, data: dados });
+  }
+  return [...porChave.values()];
 }
 
 /** Mensagens novas, alertas e situação do pregão de um usuário. */
@@ -191,7 +211,8 @@ async function processar(
       temMencaoNova = true;
       console.log(`[ingest-fav] MENTION! compra=${codigo} user=${userId} termo="${termo}" texto="${m.texto.slice(0, 100)}"`);
     }
-    const disparo = recente(m.data_hora) ? disparosPara(cfg, m, termo, ev?.evento ?? null) : null;
+    // A hora do card pode não ter vindo do portal: a hora da INGESTÃO serve de referência.
+    const disparo = recente(m.data_hora, Date.now(), 2 * 60 * 60 * 1000, now) ? disparosPara(cfg, m, termo, ev?.evento ?? null) : null;
     if (disparo) disparos.push(disparo);
     if (termo || ev) {
       const tipoAlerta = termo ? "Menção" : ev!.evento;
@@ -213,20 +234,36 @@ async function processar(
 
   console.log(`[ingest-fav] compra=${codigo} user=${userId} fresh=${fresh.length} mentions=${mentions.length} temMencaoNova=${temMencaoNova} pregao.favorita=${pregao.favorita}`);
 
-  // Auto-classifica como favorita se houve menção a algum termo vigiado.
-  if (temMencaoNova && !pregao.favorita) {
-    console.log(`[ingest-fav] AUTO-FAVORITE! compra=${codigo} user=${userId} nome=${empresa.razao_social}`);
-    rows.push({ user_id: userId, collection: "pregoes", id: pregao.id, data: { ...pregao, favorita: true } });
+  // Situação da compra: suspensa é só um aviso — a compra continua sendo monitorada.
+  const suspensao = fresh.find((m) => suspensaoConfirmada(m.texto));
+  if (suspensao) {
+    const alert: Alert = {
+      id: `alert:suspensao:${codigo}:${userId}`,
+      tipo: "SUSPENSÃO",
+      titulo: `Suspensão — pregão ${codigo}`,
+      mensagem: suspensao.texto.slice(0, 300),
+      prioridade: "Média",
+      lido: false,
+      ref: codigo,
+      created_at: now,
+    };
+    rows.push({ user_id: userId, collection: "alerts", id: alert.id, data: alert });
   }
-  // Mensagens lidas do portal (mesmo sem novidade) atualizam a última captura.
-  // Sinal de vida da extensão (lista vazia): só marca como "Capturando", sem mexer na última captura.
-  if (msgs.length || pregao.status !== "Capturando") {
+
+  // UMA única linha de "pregoes" por usuário neste lote: o auto-favorita e a atualização de
+  // status são gravados juntos. Antes eram duas linhas com o mesmo id e o Postgres recusava
+  // o lote inteiro, descartando mensagens, alertas e o próprio "favorita".
+  const favorita = temMencaoNova ? true : !!pregao.favorita;
+  if (msgs.length || pregao.status !== "Capturando" || temMencaoNova || pregao.favorita !== favorita) {
     const updatedPregao: Pregao = {
       ...pregao,
+      favorita,
       status: "Capturando",
       mensagens: (pregao.mensagens || 0) + fresh.length,
       ultima_captura: msgs.length ? now : pregao.ultima_captura,
-      situacao_monitoramento: msgs.length ? null : "Ainda está em fase de início",
+      situacao_monitoramento: msgs.length
+        ? (suspensao ? "Sessão suspensa — o monitoramento continua ativo" : null)
+        : "Ainda está em fase de início",
     };
     rows.push({ user_id: userId, collection: "pregoes", id: pregao.id, data: updatedPregao });
   }
