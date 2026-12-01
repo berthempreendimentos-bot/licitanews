@@ -64,7 +64,7 @@ export async function GET(req: Request) {
 
   let q = sb
     .from("records")
-    .select("user_id, data, created_at")
+    .select("id, user_id, data, created_at")
     .eq("collection", "disparos")
     .order("created_at", { ascending: true })
     .order("id", { ascending: true })
