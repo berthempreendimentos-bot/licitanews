@@ -155,6 +155,8 @@ export type Empresa = {
   dados_proposta?: DadosProposta;
   /** Provedor de IA usado nos recursos de inteligência artificial (ex.: análise de edital). */
   ia?: ConfigIA;
+  /** Alertas de validade de documento que o usuário apagou: não são recriados (um id por documento + validade). */
+  alertas_docs_dispensados?: string[];
   created_at: string;
 };
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { db, useCollection } from "@/lib/store";
+import { db, useCollection, useEmpresa } from "@/lib/store";
 import { dataBR, diasAte, nowIso } from "@/lib/format";
 
 /**
@@ -9,11 +9,16 @@ import { dataBR, diasAte, nowIso } from "@/lib/format";
  * vence em até 15 dias ou já venceu. Não desenha nada.
  */
 export function AlertasDocumentos() {
-  const { items: docs } = useCollection("documentos");
-  const { items: alerts } = useCollection("alerts");
+  const { items: docs, ready: docsReady } = useCollection("documentos");
+  const { items: alerts, ready: alertsReady } = useCollection("alerts");
+  const { empresa, ready: empresaReady } = useEmpresa();
+  const dispensados = empresa.alertas_docs_dispensados;
 
   useEffect(() => {
-    const existentes = new Set(alerts.map((a) => a.id));
+    // Sem esperar tudo carregar, um alerta apagado voltaria antes da lista de dispensados chegar.
+    if (!docsReady || !alertsReady || !empresaReady) return;
+    // Existentes + os que o usuário apagou: nenhum dos dois é recriado.
+    const existentes = new Set([...alerts.map((a) => a.id), ...(dispensados ?? [])]);
     const novos = docs
       .filter((d) => d.validade)
       .map((d) => ({ d, dias: diasAte(`${d.validade}T23:59:59`) }))
@@ -29,7 +34,7 @@ export function AlertasDocumentos() {
         created_at: nowIso(),
       }));
     if (novos.length) db.upsertMany("alerts", novos);
-  }, [docs, alerts]);
+  }, [docs, alerts, dispensados, docsReady, alertsReady, empresaReady]);
 
   return null;
 }

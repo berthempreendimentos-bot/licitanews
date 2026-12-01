@@ -23,9 +23,22 @@ function extrairMencao(a: Alert): string | null {
   return m ? m[1].trim() : null;
 }
 
+/** Alertas de validade de documento são gerados pelo sistema (id `alert:doc:<documento>:<validade>`). */
+const ehAlertaDocumento = (id: string) => id.startsWith("alert:doc:");
+
 export default function Alertas() {
   const { items } = useCollection("alerts");
-  const { empresa } = useEmpresa();
+  const { empresa, save } = useEmpresa();
+
+  /** Apaga o alerta. Os de documento ficam anotados na empresa para o gerador não recriá-los. */
+  function excluir(a: Alert) {
+    if (ehAlertaDocumento(a.id)) {
+      // Lê o valor salvo na hora (não o do render): apagar vários seguidos não se sobrescreve.
+      const atuais = db.get("empresa")[0]?.alertas_docs_dispensados ?? [];
+      if (!atuais.includes(a.id)) save({ alertas_docs_dispensados: [...atuais, a.id] });
+    }
+    db.remove("alerts", a.id);
+  }
 
   const [statusFiltro, setStatusFiltro] = useState<"todos" | "nao_lidos" | "lidos">("nao_lidos");
   const [tipoFiltro, setTipoFiltro] = useState<string>("todos");
@@ -328,9 +341,9 @@ export default function Alertas() {
                   )}
                   <button
                     aria-label="Excluir alerta"
-                    title="Excluir este alerta"
+                    title={ehAlertaDocumento(a.id) ? "Excluir e não avisar de novo deste documento (nesta validade)" : "Excluir este alerta"}
                     className="text-muted hover:text-danger p-1 rounded transition"
-                    onClick={() => db.remove("alerts", a.id)}
+                    onClick={() => excluir(a)}
                   >
                     <Trash2 size={14} />
                   </button>
