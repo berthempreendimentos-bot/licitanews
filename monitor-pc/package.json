@@ -1,0 +1,11 @@
+{
+  "name": "peppacorp-monitor-pc",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Vigia do ciclo de monitoramento: mantém o Chrome com a extensão rodando o ciclo no PC, sem parar. A tela de acompanhamento é em PHP (pasta painel).",
+  "type": "module",
+  "scripts": {
+    "start": "node vigia/vigia.mjs",
+    "teste": "node teste/teste.mjs"
+  }
+}

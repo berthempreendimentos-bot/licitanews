@@ -1,0 +1,10 @@
+{
+  "servidor": "https://SEU-APP.vercel.app",
+  "supabase_env": "../.env.local",
+  "navegador": "chrome",
+  "perfil": "Default",
+  "pagina_do_ciclo": "/monitoramento/admin",
+  "manter_acordado": true,
+  "alerta_sem_captura_min": 45,
+  "reabrir_se_inativo": false
+}

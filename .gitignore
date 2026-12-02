@@ -41,3 +41,10 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 .cache
+
+# monitor-pc (app do PC): dependências, configuração com a chave, perfil do Chrome e estado em execução
+/monitor-pc/node_modules
+/monitor-pc/config.json
+/monitor-pc/perfil/
+/monitor-pc/estado/
+/monitor-pc/php/
