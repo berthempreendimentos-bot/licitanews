@@ -26,6 +26,7 @@ export async function POST(req: Request) {
 
   const key = req.headers.get("x-ingest-key") || "";
   if (key.length < 16) return NextResponse.json({ error: "chave inválida" }, { status: 401 });
+  const coletor = req.headers.get("x-coletor") === "1";
 
   const body = (await req.json().catch(() => null)) as { codigo_compra?: string; messages?: Record<string, unknown>[]; since?: string } | null;
   const codigo = String(body?.codigo_compra || "");
@@ -112,8 +113,10 @@ export async function POST(req: Request) {
     maiorSynced = Math.max(maiorSynced, r.synced);
     // Alarme de quem enviou vai na resposta. Os dos outros usuários ficam guardados e a extensão
     // de cada um busca em /api/monitoramento/avisos (o administrador não toca alarme pelos outros).
+    // Coletor do PC (header x-coletor): ninguém lê a resposta, então os avisos do próprio
+    // administrador também ficam guardados — a extensão dele os busca em /avisos.
     if (uid === userId) resposta = r;
-    else {
+    if (uid !== userId || coletor) {
       r.disparos.forEach((d, i) => rows.push({
         user_id: uid, collection: "disparos", id: `disparo:${uid}:${codigo}:${now}:${i}`, data: { ...d, codigo_compra: codigo },
       }));

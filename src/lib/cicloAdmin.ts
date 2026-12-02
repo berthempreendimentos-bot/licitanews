@@ -22,6 +22,8 @@ export const JANELAS = 2;
 export const ABAS_POR_JANELA = 3;
 /** Intervalo entre uma abertura e a próxima (espalha os captchas). */
 const ESPACO_ABERTURAS_MS = 4000;
+/** Uma volta pela fila nunca dura menos que isto (compras puladas por "sem novidades" são rápidas). */
+const VOLTA_MINIMA_MS = 60000;
 export const TAMANHO_LOTE = JANELAS * ABAS_POR_JANELA;
 /** Tempo máximo para uma compra importar o chat antes de passar para a próxima. */
 export const TEMPO_LIMITE_MS = 5 * 60000;
@@ -36,6 +38,8 @@ const ESPERA_APOS_ERRO_MS = 30000;
 /** Tempo entre tentativas de retomar o ciclo quando a extensão ainda não respondeu. */
 const RETOMAR_MS = 15000;
 const CHAVE_ATIVO = "peppa_ciclo_ativo";
+/** Nome da trava (Web Locks) que garante um único ciclo rodando neste navegador. */
+const TRAVA_CICLO = "peppa-ciclo-admin";
 /** De quanto em quanto tempo procura compras novas cadastradas pelos usuários. */
 export const VERIFICAR_NOVAS_MS = 20000;
 /** Versão mínima da extensão (avisa o fim da captura e reenvia o estado de abas já abertas). */
@@ -93,12 +97,63 @@ function versaoMinima(versao: string, minima: string) {
   return true;
 }
 
+/**
+ * Relógio do ciclo. Com a aba escondida ou minimizada o Chrome reduz os timers da página a um
+ * disparo por minuto: cada espera de 1 s passaria a durar até 1 min e o ciclo ficaria dezenas de
+ * vezes mais lento, como se tivesse parado. Os timers de um Worker não são reduzidos.
+ */
+const batidas = new Set<() => void>();
+let relogio: Worker | null | undefined;
+function assinarRelogio(f: () => void): () => void {
+  if (relogio === undefined) {
+    try {
+      const url = URL.createObjectURL(new Blob(["setInterval(function(){postMessage(0)},500)"], { type: "text/javascript" }));
+      relogio = new Worker(url);
+      relogio.onmessage = () => batidas.forEach((b) => b());
+    } catch {
+      relogio = null;
+    }
+  }
+  batidas.add(f);
+  return () => { batidas.delete(f); };
+}
+
 /** Espera `ms`, ou até parar, ou até `acordar()` responder true. */
 function esperar(ms: number, acordar: () => boolean = () => false) {
   return new Promise<void>((resolve) => {
     const fim = Date.now() + ms;
-    const t = setInterval(() => { if (parar || acordar() || Date.now() >= fim) { clearInterval(t); resolve(); } }, 500);
+    const conferir = () => {
+      if (parar || acordar() || Date.now() >= fim) { desligar(); resolve(); }
+    };
+    // O timer da página fica de reserva, caso o Worker não possa ser criado.
+    const t = setInterval(conferir, 500);
+    const soltar = assinarRelogio(conferir);
+    const desligar = () => { clearInterval(t); soltar(); };
   });
+}
+
+const CHAVE_RECARGA = "peppa_ciclo_recarga";
+/** Intervalo mínimo entre duas recargas automáticas da página (evita laço de recarga). */
+const RECARGA_MINIMA_MS = 10 * 60000;
+/** Lotes seguidos em que a extensão não abriu nenhuma compra, a partir dos quais se considera que ela parou de responder. */
+const LOTES_SEM_EXTENSAO = 2;
+
+/**
+ * A extensão foi atualizada/recarregada: o script dela nesta página fica órfão e não responde mais,
+ * e o ciclo giraria sem abrir nada. Recarregar a página reconecta (o ciclo volta sozinho, pela marca
+ * de "ativo"). Devolve false se já recarregou há pouco (aí só avisa).
+ */
+function recarregarSeExtensaoMorta(): boolean {
+  try {
+    const ultima = Number(sessionStorage.getItem(CHAVE_RECARGA) || 0);
+    if (Date.now() - ultima < RECARGA_MINIMA_MS) return false;
+    sessionStorage.setItem(CHAVE_RECARGA, String(Date.now()));
+  } catch {
+    return false;
+  }
+  set({ aviso: "A extensão parou de responder (foi atualizada ou reiniciada). Recarregando a página para reconectar; o ciclo volta sozinho." });
+  setTimeout(() => window.location.reload(), 1500);
+  return true;
 }
 
 /**
@@ -172,6 +227,8 @@ function proxima(): string | null {
 async function rodarFila() {
   let processadasNoCiclo = 0;
   let cicloAtual = estado.ciclo || 1;
+  let inicioVolta = Date.now();
+  let lotesSemExtensao = 0;
 
   while (!parar) {
     if (!prioridade.length && !fila.length) {
@@ -202,11 +259,12 @@ async function rodarFila() {
     // Aguarda todas as capturas do lote completarem.
     await Promise.all(lote.map((c) => capturesAtivas.get(c)!));
 
-    // Atualiza o horário de captura das compras processadas
+    // Atualiza o horário de captura das compras REALMENTE capturadas. A pulada ("sem novidades") não
+    // entra: renovar a data dela adiaria a próxima verificação toda vez e ela nunca seria reaberta.
     const agoraIso = new Date().toISOString();
     for (const codigo of lote) {
       const sit = estado.situacao[codigo];
-      if (sit?.estado === "concluido") {
+      if (sit?.estado === "concluido" && sit.detalhe !== "sem novidades") {
         const item = estado.compras.find((x) => x.codigo_compra === codigo);
         if (item) item.ultima_captura = agoraIso;
       }
@@ -231,6 +289,22 @@ async function rodarFila() {
       cicloAtual++;
       processadasNoCiclo = 0;
       set({ ciclo: cicloAtual });
+      // Com a maioria das compras pulada ("sem novidades"), a volta termina em segundos: sem uma
+      // volta mínima, o ciclo consultaria o servidor sem parar.
+      const duracao = Date.now() - inicioVolta;
+      if (duracao < VOLTA_MINIMA_MS) await esperar(VOLTA_MINIMA_MS - duracao);
+      inicioVolta = Date.now();
+    }
+
+    // Lote inteiro sem a extensão abrir nada, várias vezes seguidas = a extensão parou de responder.
+    const semExtensao = lote.every((c) => estado.situacao[c]?.estado === "erro" && estado.situacao[c]?.detalhe === "a extensão não abriu a compra");
+    lotesSemExtensao = semExtensao ? lotesSemExtensao + 1 : 0;
+    if (lotesSemExtensao >= LOTES_SEM_EXTENSAO) {
+      lotesSemExtensao = 0;
+      if (recarregarSeExtensaoMorta()) { await esperar(RECARGA_MINIMA_MS); continue; }
+      set({ aviso: "A extensão PEPPACORP Monitor não está abrindo as compras. Recarregue esta página (F5) ou confira a extensão em chrome://extensions. O ciclo continua tentando a cada 2 minutos." });
+      await esperar(ESPERA_SEM_ACESSO_MS);
+      continue;
     }
 
     // Várias recusas no mesmo lote = sessão do gov.br expirada: abrir mais abas só piora.
@@ -449,24 +523,41 @@ export async function iniciar(retomando = false) {
   if (!versaoMinima(versao, VERSAO_MINIMA)) {
     return falhou(`A extensão está na v${versao}. O ciclo precisa da v${VERSAO_MINIMA} ou mais nova: baixe de novo em Conectar Robô.`);
   }
-  parar = false;
-  prioridade = [];
-  iniciando = false;
-  set({ rodando: true, ciclo: 1, lote: 0 });
-  try {
-    await carregar(true);
-    fila = construirFila();
-    const mapCompras = new Map(estado.compras.map((c) => [c.codigo_compra, c]));
-    const comprasOrdenadas = fila.map((cod) => mapCompras.get(cod)).filter(Boolean) as CompraAdmin[];
-    set({
-      compras: comprasOrdenadas.length ? comprasOrdenadas : estado.compras,
-      situacao: Object.fromEntries(fila.map((c) => [c, { estado: "fila" as EstadoCiclo }])),
-    });
-    await rodarSemParar();
-  } finally {
-    set({ rodando: false });
-    void carregar(true);
-  }
+  const executar = async () => {
+    parar = false;
+    prioridade = [];
+    iniciando = false;
+    set({ rodando: true, ciclo: 1, lote: 0 });
+    try {
+      await carregar(true);
+      fila = construirFila();
+      const mapCompras = new Map(estado.compras.map((c) => [c.codigo_compra, c]));
+      const comprasOrdenadas = fila.map((cod) => mapCompras.get(cod)).filter(Boolean) as CompraAdmin[];
+      set({
+        compras: comprasOrdenadas.length ? comprasOrdenadas : estado.compras,
+        situacao: Object.fromEntries(fila.map((c) => [c, { estado: "fila" as EstadoCiclo }])),
+      });
+      await rodarSemParar();
+    } finally {
+      set({ rodando: false });
+      void carregar(true);
+    }
+  };
+
+  // Um ciclo só por navegador, mesmo com a página aberta em duas abas (ou reaberta pelo vigia do PC):
+  // dois ciclos abririam as mesmas compras em dobro e o Comprasnet recusa o acesso.
+  // A trava vale enquanto o ciclo roda e se solta sozinha quando ele para ou a aba fecha.
+  if (typeof navigator === "undefined" || !navigator.locks) return executar();
+  await navigator.locks.request(TRAVA_CICLO, { ifAvailable: true }, async (trava) => {
+    if (!trava) {
+      iniciando = false;
+      set({ aviso: "O ciclo já está rodando em outra aba deste navegador. Esta aba assume sozinha se aquela fechar." });
+      // Retomada automática: se a outra aba fechar, esta pega o ciclo (a menos que alguém clique em Parar).
+      if (retomando) setTimeout(() => { if (marcaAtiva()) void iniciar(true); }, RETOMAR_MS);
+      return;
+    }
+    await executar();
+  });
 }
 
 export function pararCiclo() {

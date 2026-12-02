@@ -1,18 +1,20 @@
 import { NextResponse } from "next/server";
 import { serviceClient } from "@/lib/supabase";
+import { horaDaMensagemMs, intervaloVerificacaoMs } from "@/lib/monitor";
 
 /**
- * GET /api/monitoramento/check?codigo_compra=XXXXX
+ * GET /api/monitoramento/check?codigo_compra=XXXXX&since=<última captura, ISO>
  *
- * Verificação leve: devolve apenas o ID e timestamp da última mensagem
- * conhecida para a compra, sem trazer nenhum conteúdo do chat.
+ * Verificação leve antes de abrir a página da compra no Comprasnet: responde se vale a pena abri-la
+ * agora (`has_new`). Sem conteúdo do chat.
  *
- * Uso: a extensão chama este endpoint ANTES de abrir o browser.
- * Se a última mensagem local da extensão já é a mais recente, não abre
- * a página nem faz scraping — pula direto para a próxima licitação.
+ * O portal é a única fonte de mensagens novas, então o banco não sabe se "há novidade". O que ele sabe
+ * é há quanto tempo a compra está quieta, e com isso a rota decide de quanto em quanto tempo ela precisa
+ * ser reaberta (ver `intervaloVerificacaoMs`): sessão com mensagem nas últimas 3 h abre sempre; a que
+ * falou hoje, a cada 10 min; a parada há mais de um dia, a cada 30 min. Compra nunca capturada abre sempre.
  *
- * Se a extensão enviar ?since=<id_mensagem>, também devolve se há
- * mensagens mais novas que o `since`.
+ * Antes, a rota comparava a data da última mensagem com a da última captura. As duas nascem no mesmo
+ * instante (a gravação), então dava "sem novidades" para sempre e o ciclo nunca relia uma compra capturada.
  *
  * Auth: x-ingest-key (chave da empresa).
  */
@@ -49,49 +51,43 @@ export async function GET(req: Request) {
     return NextResponse.json({ monitored: false, has_new: false, last_message_id: null, last_message_time: null });
   }
 
-  // Busca a mensagem mais recente (qualquer usuário que monitora)
+  // Mensagem mais recente da compra (de qualquer usuário que a monitora), pela hora do PORTAL.
   const { data: msgRows } = await sb
     .from("records")
     .select("data")
     .eq("collection", "chat_messages")
     .eq("data->>codigo_compra", codigo)
-    .order("data->>created_at", { ascending: false })
+    .order("data->>data_hora", { ascending: false })
     .limit(1);
 
-  const lastMsg = msgRows?.[0]?.data as { id?: string; created_at?: string } | undefined;
+  const lastMsg = msgRows?.[0]?.data as { id?: string; data_hora?: string | null; created_at?: string } | undefined;
+  const tMsg = lastMsg ? horaDaMensagemMs(lastMsg) : null;
+  const agora = Date.now();
+  const tSince = since ? Date.parse(since) : NaN;
 
-  if (!lastMsg?.id) {
-    return NextResponse.json({ monitored: true, has_new: true, last_message_id: null, last_message_time: null });
+  // Nunca capturada (ou o "since" não é um horário): abre.
+  if (Number.isNaN(tSince)) {
+    return NextResponse.json({
+      monitored: true,
+      has_new: true,
+      motivo: "sem captura anterior",
+      last_message_id: lastMsg?.id ?? null,
+      last_message_time: lastMsg?.created_at ?? null,
+    });
   }
 
-  // O "since" do ciclo é a ÚLTIMA CAPTURA (um horário), não o id de uma mensagem.
-  // Comparar id com horário dava sempre "há novidade" e o ciclo reabria o navegador sem parar.
-  // Agora os dois lados são horários: o da última mensagem salva e o da última captura.
-  const hasNew = temNovidade(since, lastMsg.created_at, lastMsg.id);
+  const intervalo = intervaloVerificacaoMs(tMsg === null ? null : agora - tMsg);
+  const passou = agora - tSince;
+  const hasNew = passou >= intervalo;
 
-  console.log(`[ingest-check] compra=${codigo} since=${since ?? "(nenhum)"} lastMsgId=${lastMsg.id} lastMsgTime=${lastMsg.created_at} has_new=${hasNew}`);
+  console.log(`[ingest-check] compra=${codigo} since=${since} passou=${Math.round(passou / 1000)}s intervalo=${Math.round(intervalo / 1000)}s has_new=${hasNew}`);
 
   return NextResponse.json({
     monitored: true,
     has_new: hasNew,
-    last_message_id: lastMsg.id,
-    last_message_time: lastMsg.created_at ?? null,
+    motivo: hasNew ? "intervalo de verificação vencido" : "compra quieta: dentro do intervalo de verificação",
+    intervalo_s: Math.round(intervalo / 1000),
+    last_message_id: lastMsg?.id ?? null,
+    last_message_time: lastMsg?.created_at ?? null,
   });
-}
-
-/**
- * Há mensagem mais nova do que a última captura?
- * - "since" é uma data (a última captura): compara com a data da última mensagem.
- * - "since" não é uma data (um id de mensagem, vindo de outro chamador): compara os ids.
- */
-function temNovidade(since: string | null, lastTime: string | null | undefined, lastId: string): boolean {
-  if (!since) return true;
-  const tSince = Date.parse(since);
-  if (!Number.isNaN(tSince)) {
-    const tLast = lastTime ? Date.parse(lastTime) : NaN;
-    // Sem a data da última mensagem, não dá para comparar: assume que há novidade.
-    if (Number.isNaN(tLast)) return true;
-    return tLast > tSince;
-  }
-  return lastId !== since;
 }

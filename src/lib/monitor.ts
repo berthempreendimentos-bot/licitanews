@@ -123,6 +123,37 @@ export function recente(
 }
 
 /**
+ * Quando a mensagem foi enviada no portal (ms). Sem hora confiável do portal, usa a de gravação.
+ * O portal manda "2026-10-16 11:07:01.800" no horário de Brasília, sem fuso.
+ */
+export function horaDaMensagemMs(m: { data_hora?: string | null; created_at?: string | null }): number | null {
+  const dh = m.data_hora ?? null;
+  if (dh && horaConfiavel(dh)) {
+    const iso = /[zZ]|[+-]\d{2}:?\d{2}$/.test(dh) ? dh : `${dh.replace(" ", "T")}-03:00`;
+    const t = Date.parse(iso);
+    if (!Number.isNaN(t)) return t;
+  }
+  const c = m.created_at ? Date.parse(m.created_at) : NaN;
+  return Number.isNaN(c) ? null : c;
+}
+
+/**
+ * De quanto em quanto tempo uma compra precisa ser reaberta no Comprasnet, conforme a última
+ * mensagem dela. Sessão ativa é aberta em toda volta; as paradas, de tempos em tempos — assim o
+ * ciclo abre bem menos páginas (e passa por menos captchas) sem deixar uma sessão que acordou
+ * esperando mais do que 10 minutos.
+ *
+ * `idadeUltimaMensagemMs`: há quanto tempo veio a última mensagem (null = a compra ainda não tem nenhuma).
+ */
+export function intervaloVerificacaoMs(idadeUltimaMensagemMs: number | null): number {
+  const MIN = 60000;
+  if (idadeUltimaMensagemMs === null) return 10 * MIN; // sessão ainda não abriu: só confere de vez em quando
+  if (idadeUltimaMensagemMs < 3 * 60 * MIN) return 0; // mensagem nas últimas 3 horas: sessão ativa, abre sempre
+  if (idadeUltimaMensagemMs < 24 * 60 * MIN) return 10 * MIN; // falou hoje: a cada 10 minutos
+  return 30 * MIN; // parada há mais de um dia: a cada 30 minutos
+}
+
+/**
  * O horário da mensagem serve? A extração do DOM preenche "00:00:00" quando não encontra a hora
  * do card — nesse caso o horário é inventionado e não pode ser usado para medir a recência.
  */
