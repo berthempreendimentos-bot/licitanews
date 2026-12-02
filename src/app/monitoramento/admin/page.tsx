@@ -58,7 +58,7 @@ function MonitoramentoAdmin() {
   useEffect(() => {
     void carregar();
     if (typeof window !== "undefined" && localStorage.getItem("peppa_ciclo_ativo") === "1" && !rodando) {
-      void iniciar();
+      void iniciar(true);
     }
   }, []);
 

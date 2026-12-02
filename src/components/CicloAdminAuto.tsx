@@ -17,7 +17,7 @@ export function CicloAdminAuto() {
     vigiar();
     // Se o robô estava ativo antes de mudar de página ou recarregar, continua rodando
     if (typeof window !== "undefined" && localStorage.getItem("peppa_ciclo_ativo") === "1") {
-      void iniciar();
+      void iniciar(true);
     }
   }, [admin]);
 

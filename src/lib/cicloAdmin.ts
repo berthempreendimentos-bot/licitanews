@@ -27,8 +27,15 @@ export const TAMANHO_LOTE = JANELAS * ABAS_POR_JANELA;
 export const TEMPO_LIMITE_MS = 5 * 60000;
 /** A compra precisa responder (portal carregado e logado) em até este tempo; senão é pulada. */
 const TEMPO_RESPOSTA_MS = 60000;
-/** Compras do mesmo lote com "acesso não autorizado" no portal a partir das quais o ciclo pausa. */
+/** Compras do mesmo lote com "acesso não autorizado" no portal a partir das quais o ciclo espera antes do próximo lote. */
 const RECUSAS_PARA_PAUSAR = 2;
+/** Quanto o ciclo espera (sem parar) depois de várias recusas do portal. */
+const ESPERA_SEM_ACESSO_MS = 2 * 60000;
+/** Quanto o ciclo espera (sem parar) depois de um erro inesperado. */
+const ESPERA_APOS_ERRO_MS = 30000;
+/** Tempo entre tentativas de retomar o ciclo quando a extensão ainda não respondeu. */
+const RETOMAR_MS = 15000;
+const CHAVE_ATIVO = "peppa_ciclo_ativo";
 /** De quanto em quanto tempo procura compras novas cadastradas pelos usuários. */
 export const VERIFICAR_NOVAS_MS = 20000;
 /** Versão mínima da extensão (avisa o fim da captura e reenvia o estado de abas já abertas). */
@@ -164,7 +171,7 @@ function proxima(): string | null {
  */
 async function rodarFila() {
   let processadasNoCiclo = 0;
-  let cicloAtual = 1;
+  let cicloAtual = estado.ciclo || 1;
 
   while (!parar) {
     if (!prioridade.length && !fila.length) {
@@ -185,7 +192,10 @@ async function rodarFila() {
     for (let i = 0; i < lote.length; i++) {
       const codigo = lote[i];
       const janela = Math.floor(i / ABAS_POR_JANELA);
-      const capturePromise = abrirCaptura(codigo, janela);
+      // Uma compra com erro não derruba o lote: fica marcada como erro e o ciclo segue.
+      const capturePromise = abrirCaptura(codigo, janela).catch((e) => {
+        marcar(codigo, { estado: "erro", detalhe: (e as Error).message || "erro inesperado" });
+      });
       capturesAtivas.set(codigo, capturePromise);
     }
 
@@ -224,10 +234,32 @@ async function rodarFila() {
     }
 
     // Várias recusas no mesmo lote = sessão do gov.br expirada: abrir mais abas só piora.
+    // O ciclo NÃO para (só para quando a página fecha ou o usuário clica em Parar): espera um
+    // tempo, para não insistir no portal, e tenta o próximo lote — volta a capturar sozinho
+    // assim que a pessoa entrar de novo no Comprasnet.
     const recusadas = lote.filter((c) => estado.situacao[c]?.estado === "sem_acesso").length;
     if (recusadas >= RECUSAS_PARA_PAUSAR) {
-      parar = true;
-      set({ aviso: "O Comprasnet recusou o acesso (sessão expirada ou verificação). Entre de novo no Comprasnet neste navegador e clique em Iniciar ciclo." });
+      set({ aviso: "O Comprasnet recusou o acesso (sessão expirada ou verificação). Entre de novo no Comprasnet neste navegador: o ciclo continua tentando sozinho a cada 2 minutos." });
+      await esperar(ESPERA_SEM_ACESSO_MS);
+    } else if (estado.aviso) {
+      set({ aviso: "" });
+    }
+  }
+}
+
+/**
+ * Mantém o ciclo rodando sem parar: um erro inesperado em qualquer lote não derruba o robô,
+ * ele avisa, espera um pouco e recomeça de onde estava. Só sai quando `parar` for acionado
+ * (botão Parar, sair da conta) — fechar a página encerra o robô junto.
+ */
+async function rodarSemParar() {
+  while (!parar) {
+    try {
+      await rodarFila();
+    } catch (e) {
+      console.error("[ciclo] erro no lote, tentando de novo:", e);
+      set({ aviso: `Erro no ciclo (${(e as Error).message}). O ciclo continua e tenta de novo em 30 segundos.` });
+      await esperar(ESPERA_APOS_ERRO_MS);
     }
   }
 }
@@ -383,23 +415,43 @@ function construirFila(): string[] {
   return [...novas, ...favoritas, ...demais];
 }
 
-export async function iniciar() {
-  if (estado.rodando) return;
+/** A marca "ciclo ativo" continua no navegador? (sem acesso ao armazenamento, considera ativa) */
+function marcaAtiva() {
+  try { return localStorage.getItem(CHAVE_ATIVO) === "1"; } catch { return true; }
+}
+
+let iniciando = false;
+
+/**
+ * Liga o ciclo. Ele roda até a página fechar ou o usuário parar (botão Parar / sair da conta).
+ * `retomando`: chamada automática ao abrir/recarregar a página com o ciclo ligado. Aí, se a
+ * extensão ainda não respondeu, a marca de "ativo" fica e ele tenta de novo sozinho.
+ */
+export async function iniciar(retomando = false) {
+  if (estado.rodando || iniciando) return;
+  iniciando = true;
   try {
-    localStorage.setItem("peppa_ciclo_ativo", "1");
+    localStorage.setItem(CHAVE_ATIVO, "1");
   } catch {}
   set({ aviso: "" });
   const versao = await detectarExtensao(3000);
-  if (!versao) {
-    try { localStorage.removeItem("peppa_ciclo_ativo"); } catch {}
-    return set({ aviso: "Extensão PEPPACORP Monitor não encontrada neste navegador. Instale-a em Conectar Robô." });
-  }
+
+  // Parou (botão Parar) enquanto procurava a extensão: não liga.
+  if (!marcaAtiva()) { iniciando = false; return; }
+
+  const falhou = (aviso: string) => {
+    iniciando = false;
+    if (retomando) setTimeout(() => { if (marcaAtiva()) void iniciar(true); }, RETOMAR_MS);
+    else { try { localStorage.removeItem(CHAVE_ATIVO); } catch {} }
+    set({ aviso });
+  };
+  if (!versao) return falhou("Extensão PEPPACORP Monitor não encontrada neste navegador. Instale-a em Conectar Robô.");
   if (!versaoMinima(versao, VERSAO_MINIMA)) {
-    try { localStorage.removeItem("peppa_ciclo_ativo"); } catch {}
-    return set({ aviso: `A extensão está na v${versao}. O ciclo precisa da v${VERSAO_MINIMA} ou mais nova: baixe de novo em Conectar Robô.` });
+    return falhou(`A extensão está na v${versao}. O ciclo precisa da v${VERSAO_MINIMA} ou mais nova: baixe de novo em Conectar Robô.`);
   }
   parar = false;
   prioridade = [];
+  iniciando = false;
   set({ rodando: true, ciclo: 1, lote: 0 });
   try {
     await carregar(true);
@@ -410,7 +462,7 @@ export async function iniciar() {
       compras: comprasOrdenadas.length ? comprasOrdenadas : estado.compras,
       situacao: Object.fromEntries(fila.map((c) => [c, { estado: "fila" as EstadoCiclo }])),
     });
-    await rodarFila();
+    await rodarSemParar();
   } finally {
     set({ rodando: false });
     void carregar(true);
@@ -424,7 +476,7 @@ export function pararCiclo() {
   closeLoteAtual();
 
   try {
-    localStorage.removeItem("peppa_ciclo_ativo");
+    localStorage.removeItem(CHAVE_ATIVO);
   } catch {}
   set({ rodando: false });
 }
@@ -433,7 +485,7 @@ export function pararCiclo() {
 export function encerrarSessao() {
   parar = true;
   try {
-    localStorage.removeItem("peppa_ciclo_ativo");
+    localStorage.removeItem(CHAVE_ATIVO);
   } catch {}
   if (vigia) clearInterval(vigia);
   vigia = null;
