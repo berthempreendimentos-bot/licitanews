@@ -223,6 +223,12 @@ function extensaoFalsa(porta, comportamento = () => ({}), ua = 'Mozilla/5.0 Chro
   confere(abertas.length === aposParar, 'parado: não abre mais nada');
   ciclo.ligar();
   confere(await ate(() => abertas.length > aposParar, 4000), 'ligar de novo recomeça');
+  // A conferência de uma compra não some se a lista do banco vier incompleta por um instante.
+  const guardada = estado.e.verificadas['3333333333'];
+  confere(!!guardada, 'há conferências guardadas');
+  ciclo.atualizarCompras(c8.filter((c) => c.codigo_compra !== '3333333333'));
+  confere(estado.e.verificadas['3333333333'] === guardada, 'lista do banco sem uma compra não apaga a conferência dela');
+  ciclo.atualizarCompras(c8);
   await ciclo.desligar();
   estado.parar();
   fs.rmSync(tmp, { recursive: true, force: true });

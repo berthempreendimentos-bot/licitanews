@@ -238,7 +238,7 @@ header('Cache-Control: no-store');
       tr.appendChild(td);
       tr.appendChild(el('td', 'num', cp.mensagens ? String(cp.mensagens) : '—'));
       tr.appendChild(el('td', '', dataHora(cp.ultima_captura)));
-      tr.appendChild(el('td', '', vf ? dataHora(vf) : '—'));
+      tr.appendChild(el('td', '', vf ? dataHora(vf) : 'ainda não'));
       corpo.appendChild(tr);
     });
     document.getElementById('vazio').hidden = total > 0;

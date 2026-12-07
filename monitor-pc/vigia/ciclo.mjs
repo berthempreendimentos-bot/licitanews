@@ -101,7 +101,10 @@ export function criarCiclo({ ponte, estado, tempos = {} }) {
       }
     }
     for (const k of Object.keys(s())) if (!ativas.has(k)) delete s()[k];
-    for (const k of Object.keys(estado.e.verificadas)) if (!ativas.has(k)) delete estado.e.verificadas[k];
+    // As conferências ficam guardadas mesmo que a compra saia da lista por um instante (leitura parcial do banco);
+    // só somem as de compras que não aparecem há mais de 30 dias.
+    const corte = Date.now() - 30 * 86400000;
+    for (const [k, quando] of Object.entries(estado.e.verificadas)) if (!ativas.has(k) && Date.parse(quando) < corte) delete estado.e.verificadas[k];
     publicar();
   }
 
