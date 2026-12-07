@@ -131,10 +131,12 @@ export async function iniciarVigia(cfg, opcoes = {}) {
     if (rodando && vigiando && !conectada && semExtensaoDesde && Date.now() - semExtensaoDesde > (opcoes.espera_extensao_ms ?? 60000)) {
       aviso = `O Chrome está aberto, mas a extensão PEPPACORP Monitor não conectou ao Monitor PC. Atualize a extensão (v1.3.0 ou mais nova) em chrome://extensions e confira se ela está no perfil "${nav.perfil}" (config.json).`;
     } else if (vigiando && conectada) {
-      const ult = estado.e.resumo.ultima_captura;
-      const min = ult ? (Date.now() - Date.parse(ult)) / 60000 : 0;
-      if (ult && min > cfg.alerta_sem_captura_min) {
-        aviso = `Sem capturas há ${Math.round(min)} min. Confira no Chrome se o Comprasnet está logado e sem pedido de verificação (captcha).`;
+      // Atividade = mensagem nova gravada OU compra conferida no portal (sem novidades também é captura que deu certo).
+      // Conta a partir de agora se o vigia acabou de ligar: o que veio de antes não diz nada sobre o ciclo atual.
+      const marcas = [estado.e.resumo.ultima_captura, estado.e.vigia.iniciado, ...Object.values(estado.e.verificadas)].filter(Boolean).map(Date.parse);
+      const min = (Date.now() - Math.max(...marcas)) / 60000;
+      if (min > cfg.alerta_sem_captura_min) {
+        aviso = `Nenhuma compra foi capturada há ${Math.round(min)} min. Confira no Chrome se o Comprasnet está logado e sem pedido de verificação (captcha).`;
       }
     }
     if (aviso !== avisoAtual) { avisoAtual = aviso; estado.set({ aviso }); }

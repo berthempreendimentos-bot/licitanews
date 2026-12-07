@@ -81,7 +81,7 @@ header('Cache-Control: no-store');
     <h2>Compras monitoradas <input id="busca" type="search" placeholder="Filtrar por código ou descrição" style="float:right;font:inherit;padding:4px 10px;border:1px solid var(--borda);border-radius:8px;background:var(--card);color:var(--txt);min-width:230px"></h2>
     <div class="rolagem">
       <table>
-        <thead><tr><th>Compra</th><th>Descrição</th><th>Situação</th><th class="num">Mensagens</th><th>Última captura</th></tr></thead>
+        <thead><tr><th>Compra</th><th>Descrição</th><th>Situação</th><th class="num">Mensagens</th><th>Última mensagem nova</th><th>Última verificação</th></tr></thead>
         <tbody id="corpo"></tbody>
       </table>
     </div>
@@ -185,12 +185,15 @@ header('Cache-Control: no-store');
     // Cartões
     var compras = e.compras || [];
     var ult = res.ultima_captura;
+    var verif = e.verificadas || {}, ultVerif = '', verif1h = 0, tem1h = Date.now() - 3600000;
+    Object.keys(verif).forEach(function (k) { if (verif[k] > ultVerif) ultVerif = verif[k]; if (new Date(verif[k]).getTime() >= tem1h) verif1h++; });
     var cards = [
       [res.compras || 0, 'compras monitoradas'],
-      [res.capturadas_1h || 0, 'capturadas na última hora'],
+      [d.online ? verif1h : (res.capturadas_1h || 0), 'compras verificadas na última hora'],
+      [ultVerif ? atras(ultVerif) : '—', 'última verificação (mesmo sem mensagem nova)'],
       [res.mensagens_1h == null ? '—' : res.mensagens_1h, 'mensagens gravadas na última hora'],
       [res.nunca_capturadas || 0, 'nunca capturadas'],
-      [ult ? atras(ult) : '—', 'última captura'],
+      [ult ? atras(ult) : '—', 'última mensagem nova'],
       [d.online ? (nav.rodando ? 'Aberto' : 'Fechado') : '—', 'Chrome' + (nav.perfil ? ' (perfil ' + nav.perfil + ')' : '')],
       [d.online ? (ext.conectada ? 'Conectada' : 'Desconectada') : '—', 'extensão' + (ext.conectada && ext.versao ? ' v' + ext.versao : '')],
       [d.online && !e.pausado ? 'Volta ' + (ciclo.volta || 1) : '—', 'do ciclo' + (d.online && !e.pausado ? ' · ' + (ciclo.em_andamento || 0) + ' abertas agora · ' + (ciclo.feitas || 0) + ' de ' + (ciclo.ativas || 0) + ' feitas' : '')],
@@ -213,7 +216,7 @@ header('Cache-Control: no-store');
     var total = linhas.length, visiveis = mostrarTodas ? linhas : linhas.slice(0, LIMITE);
     var corpo = document.getElementById('corpo'); corpo.textContent = '';
     visiveis.forEach(function (cp) {
-      var tr = el('tr'), s = situacao(cp.ultima_captura);
+      var tr = el('tr'), s = situacao(cp.ultima_captura), vf = verif[cp.codigo_compra];
       tr.appendChild(el('td', 'cod', cp.codigo_compra));
       var td = el('td'); td.appendChild(document.createTextNode(cp.titulo || '—'));
       var sub = [cp.orgao, cp.uf].filter(Boolean).join(' · '); if (sub) td.appendChild(el('small', '', sub));
@@ -225,6 +228,9 @@ header('Cache-Control: no-store');
         td.appendChild(el('span', 'tag ' + v[1], v[0]));
         var det = sit[cp.codigo_compra].detalhe; if (det) td.appendChild(el('small', '', det));
         td.appendChild(el('small', '', s[0]));
+      } else if (vf) {
+        td.appendChild(el('span', 'tag ' + ((Date.now() - new Date(vf).getTime()) < 7200000 ? 'ok' : ''), 'Verificada ' + atras(vf)));
+        td.appendChild(el('small', '', cp.ultima_captura ? 'Sem mensagem nova desde ' + dataHora(cp.ultima_captura) : 'Sem mensagens no portal'));
       } else {
         td.appendChild(el('span', 'tag ' + s[1], s[0]));
       }
@@ -232,6 +238,7 @@ header('Cache-Control: no-store');
       tr.appendChild(td);
       tr.appendChild(el('td', 'num', cp.mensagens ? String(cp.mensagens) : '—'));
       tr.appendChild(el('td', '', dataHora(cp.ultima_captura)));
+      tr.appendChild(el('td', '', vf ? dataHora(vf) : '—'));
       corpo.appendChild(tr);
     });
     document.getElementById('vazio').hidden = total > 0;

@@ -3,6 +3,7 @@
 //   estado.json      → fotografia atual (reescrita ~1x por segundo, com o "batimento")
 //   comando.json     → pedido da tela (iniciar, parar, encerrar); o vigia lê e apaga
 //   preferencia.json → se o ciclo deve rodar (lembra o "Parar ciclo" mesmo depois de reiniciar o PC)
+//   verificacoes.json → quando cada compra foi conferida no portal pela última vez
 //   log.txt          → histórico em texto
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,6 +17,10 @@ export function criarEstado(dir, inicial = {}) {
   const arqLog = path.join(dir, 'log.txt');
   const arqComando = path.join(dir, 'comando.json');
   const arqPref = path.join(dir, 'preferencia.json');
+  const arqVerif = path.join(dir, 'verificacoes.json');
+  let verifSuja = false;
+  let verificadas = {};
+  try { const v = JSON.parse(fs.readFileSync(arqVerif, 'utf8')); if (v && typeof v === 'object') verificadas = v; } catch { /* primeira vez */ }
 
   const e = {
     vigia: { pid: process.pid, iniciado: new Date().toISOString(), batimento: new Date().toISOString(), versao: '2.0.0' },
@@ -24,6 +29,8 @@ export function criarEstado(dir, inicial = {}) {
     extensao: { conectada: false, versao: '', desde: null, porta: 0 },
     // O ciclo (rodando aqui): volta atual, quantas compras feitas e abertas agora, quantas compras na fila, o que está esperando.
     ciclo: { ligado: false, volta: 1, feitas: 0, em_andamento: 0, na_fila: 0, ativas: 0, aguardando: '', aviso: '' },
+    // codigo_compra → quando o ciclo conferiu a compra no portal pela última vez (mesmo sem mensagem nova). Sobrevive a reinícios.
+    verificadas,
     situacao: {}, // codigo_compra → { estado, synced, detalhe, em }: o que o ciclo está fazendo com cada compra
     pausado: false,
     resumo: { compras: 0, nunca_capturadas: 0, favoritas: 0, capturadas_1h: 0, mensagens_1h: null, ultima_captura: null },
@@ -38,6 +45,10 @@ export function criarEstado(dir, inicial = {}) {
   function gravar() {
     e.vigia.batimento = new Date().toISOString();
     const tmp = arqEstado + '.tmp';
+    if (verifSuja) {
+      verifSuja = false;
+      try { fs.writeFileSync(arqVerif, JSON.stringify(e.verificadas)); } catch { verifSuja = true; }
+    }
     try {
       fs.writeFileSync(tmp, JSON.stringify(e));
       fs.renameSync(tmp, arqEstado);
@@ -57,6 +68,8 @@ export function criarEstado(dir, inicial = {}) {
       else e[k] = v;
     }
   }
+  /** Registra que a compra acabou de ser conferida no portal (gravado em verificacoes.json na próxima batida). */
+  function verificada(codigo) { e.verificadas[codigo] = new Date().toISOString(); verifSuja = true; }
   function log(texto, nivel = 'info') {
     const linha = { t: new Date().toISOString(), n: nivel, m: String(texto) };
     e.log.push(linha);
@@ -92,5 +105,5 @@ export function criarEstado(dir, inicial = {}) {
     try { fs.writeFileSync(arqPref, JSON.stringify(p)); } catch { /* segue */ }
   }
 
-  return { e, set, log, gravar, lerComando, lerPref, gravarPref, parar: () => clearInterval(batida) };
+  return { e, set, log, verificada, gravar, lerComando, lerPref, gravarPref, parar: () => clearInterval(batida) };
 }

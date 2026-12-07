@@ -275,10 +275,13 @@ function extensaoFalsa(porta, comportamento = () => ({}), ua = 'Mozilla/5.0 Chro
     confere(await ate(() => e.situacao['3333333333']?.estado === 'concluido' && e.situacao['2222222222']?.estado === 'incompleto', 4000), 'a situação de cada compra aparece no estado (concluído / incompleto)');
     confere(await ate(() => ext.fechadas.length >= 3, 3000), 'as páginas são fechadas depois de capturar');
     confere(!/não conectou/.test(e.aviso), 'com a extensão conectada, o aviso de "não conectou" some');
-    // A extensão de mentira não grava nada no banco: passado o limite, o vigia avisa que não há capturas.
-    confere(await ate(() => /Sem capturas há 120 min/.test(e.aviso), 4000), 'ciclo rodando mas banco sem capturas novas há muito tempo: avisa (Comprasnet logado? captcha?)');
+    // A extensão de mentira não grava mensagem nova, mas as compras foram conferidas: isso conta como captura (sem aviso).
+    confere(await ate(() => e.verificadas['3333333333'] && e.verificadas['1111111111'], 3000), 'compra conferida (mesmo sem mensagem nova) guarda a data da verificação');
+    confere(!e.verificadas['2222222222'], 'captura incompleta não conta como verificada');
+    confere(!/Nenhuma compra foi capturada/.test(e.aviso), 'banco sem mensagem nova há 2 h, mas compras conferidas agora: sem aviso de "sem capturas"');
     linhas = [preg('1111111111', iso(60000)), ...linhas.slice(1)];
     confere(await ate(() => e.resumo.capturadas_1h === 1 && e.aviso === '', 6000), 'captura recente no banco: conta na última hora e o aviso some');
+    confere(JSON.parse(fs.readFileSync(path.join(cfg.pasta_estado, 'verificacoes.json'), 'utf8'))['3333333333'], 'verificacoes.json guarda as conferências (sobrevive a reinício)');
     confere(e.ciclo.ligado === true && e.ciclo.ativas === 3, 'o estado mostra o ciclo ligado e as 3 compras ativas (encerrada fora)');
 
     // 4. O que a tela (PHP) lê.

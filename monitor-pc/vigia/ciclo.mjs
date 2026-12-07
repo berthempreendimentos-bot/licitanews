@@ -101,6 +101,7 @@ export function criarCiclo({ ponte, estado, tempos = {} }) {
       }
     }
     for (const k of Object.keys(s())) if (!ativas.has(k)) delete s()[k];
+    for (const k of Object.keys(estado.e.verificadas)) if (!ativas.has(k)) delete estado.e.verificadas[k];
     publicar();
   }
 
@@ -147,6 +148,7 @@ export function criarCiclo({ ponte, estado, tempos = {} }) {
         await esperar(1000, () => !!fim.s);
       }
       marcar(codigo, fim.s ?? { estado: parar ? 'parado' : 'tempo' });
+      if (fim.s?.estado === 'concluido') estado.verificada(codigo);
       if (!r.already_open) await ponte.fechar(codigo);
     } finally {
       escutas.delete(codigo);
