@@ -132,12 +132,101 @@ chrome.tabs.onUpdated.addListener(async (tabId, info) => {
   if (code) avisarEstado(code, 'sem_acesso', 0);
 });
 
-// Andamento da captura de uma compra: repassa às abas do PEPPACORP (ciclo do administrador).
+// Andamento da captura de uma compra: repassa ao Monitor PC (ciclo do administrador no PC) e às
+// abas do PEPPACORP (ciclo da página, o modo antigo).
 function avisarEstado(codigo, estado, synced) {
+  pcEnviar({ tipo: 'estado', codigo: codigo, estado: estado, synced: synced });
   chrome.tabs.query({}).then((tabs) => {
     for (const t of tabs) {
       if (ehPeppacorp(t.url)) chrome.tabs.sendMessage(t.id, { action: 'peppa_capture_state', codigo_compra: codigo, estado: estado, synced: synced }).catch(() => {});
     }
+  });
+}
+
+// Pede às abas da compra que avisem de novo o estado da captura.
+// Aba com o script antigo (extensão atualizada depois que ela abriu) não responde: recarrega.
+function resetarCaptura(code) {
+  return chrome.tabs.query({}).then((tabs) => {
+    for (const t of tabs) {
+      if (!t.url || t.url.indexOf('cnetmobile.estaleiro.serpro.gov.br') === -1 || t.url.indexOf('compra=' + code) === -1) continue;
+      chrome.tabs.sendMessage(t.id, { action: 'peppa_capture_reset', codigo_compra: code }).catch(() => chrome.tabs.reload(t.id).catch(() => {}));
+    }
+  });
+}
+
+// Fecha as abas da compra (o ciclo do administrador fecha as que ele mesmo abriu).
+async function fecharCompra(code) {
+  if (!/^\d{10,}$/.test(code)) return { ok: false };
+  const [tabs, lembradas] = await Promise.all([chrome.tabs.query({}), abasLembradas()]);
+  // Inclui as abas que o portal redirecionou (ex.: acesso não autorizado), já sem o código na URL.
+  const ids = tabs.filter((t) => lembradas[t.id] === code || (t.url && t.url.indexOf('cnetmobile.estaleiro.serpro.gov.br') !== -1 && t.url.indexOf('compra=' + code) !== -1)).map((t) => t.id);
+  if (ids.length) await chrome.tabs.remove(ids).catch(() => {});
+  return { ok: true, closed: ids.length };
+}
+
+// ===== Monitor PC (sistema à parte que roda o ciclo) =====
+// O ciclo do administrador roda no programa Monitor PC, não numa página do PEPPACORP. Este cliente se
+// conecta ao servidor local dele (ws://127.0.0.1:porta/extensao); ele manda abrir/fechar as páginas
+// do Comprasnet e esta extensão devolve o andamento da captura. Sem o Monitor PC ligado, nada muda.
+// A conexão tem tráfego a cada ~20 s (ping do Monitor PC): isso mantém o service worker acordado.
+const PC_PORTA_PADRAO = 8787;
+let pcWs = null;
+async function pcPorta() {
+  const c = await chrome.storage.local.get('peppa_pc_porta');
+  const n = Number(c && c.peppa_pc_porta);
+  return Number.isInteger(n) && n >= 1024 && n <= 65535 ? n : PC_PORTA_PADRAO;
+}
+const pcConectado = () => !!pcWs && pcWs.readyState === 1;
+function pcEnviar(obj) {
+  if (!pcConectado()) return false;
+  try { pcWs.send(JSON.stringify(obj)); return true; } catch (e) { return false; }
+}
+function pcConectar() {
+  if (pcWs && (pcWs.readyState === 0 || pcWs.readyState === 1)) return;
+  pcPorta().then((porta) => {
+    if (pcWs && (pcWs.readyState === 0 || pcWs.readyState === 1)) return;
+    let ws;
+    try { ws = new WebSocket('ws://127.0.0.1:' + porta + '/extensao'); } catch (e) { return; }
+    pcWs = ws;
+    ws.onopen = () => pcEnviar({ tipo: 'ola', versao: chrome.runtime.getManifest().version, ua: navigator.userAgent });
+    ws.onmessage = (ev) => { pcComando(ev.data).catch(() => {}); };
+    ws.onclose = () => { if (pcWs === ws) pcWs = null; };
+    ws.onerror = () => {};
+  }).catch(() => {});
+}
+async function pcComando(texto) {
+  let m;
+  try { m = JSON.parse(texto); } catch (e) { return; }
+  if (!m || typeof m !== 'object') return;
+  if (m.acao === 'ping') { pcEnviar({ tipo: 'pong' }); return; }
+  let r;
+  try {
+    if (m.acao === 'abrir') {
+      r = await openComprasnet(String(m.url || ''), false, Number.isInteger(m.janela) ? m.janela : 0);
+      // Compra que já estava aberta: o script dela só avisa os estados novos se pedirmos de novo.
+      if (r && r.ok && r.already_open) resetarCaptura(new URL(m.url).searchParams.get('compra'));
+    } else if (m.acao === 'fechar') {
+      r = await fecharCompra(String(m.codigo || ''));
+    } else {
+      r = { ok: false, error: 'comando desconhecido' };
+    }
+  } catch (e) {
+    r = { ok: false, error: String(e && e.message || e) };
+  }
+  pcEnviar(Object.assign({ tipo: 'resultado', id: m.id }, r));
+}
+pcConectar(); // cada vez que o service worker acorda
+chrome.runtime.onStartup.addListener(pcConectar);
+
+// Aviso (no máximo 1 a cada 10 min) quando alguém liga o ciclo da página com o Monitor PC já rodando o ciclo.
+let avisoCicloDuploEm = 0;
+function avisarCicloDuplo() {
+  if (Date.now() - avisoCicloDuploEm < 600000) return;
+  avisoCicloDuploEm = Date.now();
+  chrome.notifications.create('peppa-ciclo-duplo', {
+    type: 'basic', iconUrl: 'icon.png', priority: 1,
+    title: 'O ciclo já roda no Monitor PC',
+    message: 'Dois ciclos abririam as mesmas compras em dobro e o Comprasnet recusa acessos em excesso. Pare o ciclo da página (botão Parar).',
   });
 }
 
@@ -248,7 +337,11 @@ function avisar(codigo, data) {
 // Quem captura é a extensão do administrador. A de cada usuário busca aqui, a cada 30 s,
 // os avisos das licitações dele e toca o alarme / mostra o pop-up.
 chrome.alarms.create('peppa-avisos', { periodInMinutes: 0.5 });
-chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'peppa-avisos') buscarAvisos().catch(() => {}); });
+chrome.alarms.onAlarm.addListener((a) => {
+  if (a.name !== 'peppa-avisos') return;
+  pcConectar(); // reconecta ao Monitor PC se a conexão caiu (ele reinicia, o worker é desligado…)
+  buscarAvisos().catch(() => {});
+});
 
 async function buscarAvisos() {
   const cfg = await getConfig();
@@ -348,27 +441,11 @@ chrome.runtime.onMessage.addListener((req, sender, sendResponse) => {
     return false;
   }
   if (req.action === 'peppa_capture_reset') {
-    // Pede às abas da compra que avisem de novo o estado da captura.
-    // Aba com o script antigo (extensão atualizada depois que ela abriu) não responde: recarrega.
-    const code = String(req.codigo_compra || '');
-    chrome.tabs.query({}).then((tabs) => {
-      for (const t of tabs) {
-        if (!t.url || t.url.indexOf('cnetmobile.estaleiro.serpro.gov.br') === -1 || t.url.indexOf('compra=' + code) === -1) continue;
-        chrome.tabs.sendMessage(t.id, { action: 'peppa_capture_reset', codigo_compra: code }).catch(() => chrome.tabs.reload(t.id).catch(() => {}));
-      }
-    });
+    resetarCaptura(String(req.codigo_compra || ''));
     return false;
   }
   if (req.action === 'peppa_close') {
-    // Fecha as abas da compra (o ciclo do administrador fecha as que ele mesmo abriu).
-    const code = String(req.codigo_compra || '');
-    if (!/^\d{10,}$/.test(code)) { sendResponse({ ok: false }); return false; }
-    Promise.all([chrome.tabs.query({}), abasLembradas()]).then(async ([tabs, lembradas]) => {
-      // Inclui as abas que o portal redirecionou (ex.: acesso não autorizado), já sem o código na URL.
-      const ids = tabs.filter((t) => lembradas[t.id] === code || (t.url && t.url.indexOf('cnetmobile.estaleiro.serpro.gov.br') !== -1 && t.url.indexOf('compra=' + code) !== -1)).map((t) => t.id);
-      if (ids.length) await chrome.tabs.remove(ids).catch(() => {});
-      sendResponse({ ok: true, closed: ids.length });
-    });
+    fecharCompra(String(req.codigo_compra || '')).then(sendResponse).catch(() => sendResponse({ ok: false }));
     return true;
   }
   if (req.action === 'peppa_captcha' && sender.tab) {
@@ -383,6 +460,13 @@ chrome.runtime.onMessage.addListener((req, sender, sendResponse) => {
     return false;
   }
   if (req.action === 'peppa_open') {
+    // Com o Monitor PC conectado, é ele quem roda o ciclo: o ciclo da página (abre com "janela" numérica,
+    // sem mostrar) é recusado para não abrir tudo em dobro. "Abrir no Comprasnet" (show) segue normal.
+    if (pcConectado() && !req.show && Number.isInteger(req.janela) && req.janela >= 0) {
+      avisarCicloDuplo();
+      sendResponse({ ok: false, error: 'o ciclo roda no Monitor PC' });
+      return false;
+    }
     openComprasnet(String(req.url || ''), !!req.show, req.janela).then(sendResponse).catch((e) => sendResponse({ ok: false, error: String(e) }));
     return true;
   }

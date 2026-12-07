@@ -36,16 +36,24 @@ if not exist config.json (
 
 rem Painel em PHP: so aceita conexoes deste proprio PC (127.0.0.1).
 start "Painel PEPPACORP" /min "%PHPEXE%" -S 127.0.0.1:8080 -t painel
-start "" http://127.0.0.1:8080
+rem O painel abre como janela de aplicativo (sem abas nem barra de endereco), no Edge: nao e uma aba do Chrome.
+set "EDGE=%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"
+if not exist "%EDGE%" set "EDGE=%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"
+if exist "%EDGE%" (
+  start "" "%EDGE%" --app=http://127.0.0.1:8080 --window-size=1180,820
+) else (
+  start "" http://127.0.0.1:8080
+)
 
-rem Vigia: abre o Chrome na pagina do ciclo e vigia. Se cair por qualquer motivo, reabre sozinho.
+rem Vigia: roda o ciclo de monitoramento e comanda a extensao do Chrome (que so abre as paginas do Comprasnet).
+rem Se cair por qualquer motivo, reabre sozinho.
 rem Codigo 0 = foi mandado encerrar (ou ja ha outro rodando). Codigo 2 = config.json errado: nao adianta insistir.
 :laco
 node vigia\vigia.mjs
 if %errorlevel%==0 goto fim
 if %errorlevel%==2 (
   echo.
-  echo Corrija o config.json e rode este arquivo de novo.
+  echo Corrija o config.json (ou libere a porta da extensao) e rode este arquivo de novo.
   pause
   exit /b 2
 )

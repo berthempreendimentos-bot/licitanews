@@ -1,57 +1,76 @@
 # PEPPACORP Monitor PC
 
-Mantém o **ciclo de monitoramento** rodando no PC, sem parar, e mostra uma **tela de acompanhamento em PHP**.
+Sistema **à parte** que roda o **ciclo de monitoramento** no PC, sem parar, com uma **tela de acompanhamento em PHP**.
 
-A captura do chat é a do sistema de sempre: o **seu Chrome, com a extensão PEPPACORP Monitor**, rodando o ciclo da página do PEPPACORP (o mesmo formato de busca, as mesmas janelas minimizadas). Nada é controlado por automação, então o Comprasnet enxerga o mesmo navegador de sempre. Este app só cuida de manter isso de pé:
+Nenhuma página do PEPPACORP precisa ficar aberta no Chrome. O ciclo (qual compra atualizar, quando, em que ordem) roda aqui. O **Chrome só abre as páginas do Comprasnet** que este programa manda abrir, e a **extensão PEPPACORP Monitor** captura o chat delas e grava no banco, como sempre. Nada é controlado por automação (sem Playwright/CDP), então o Comprasnet enxerga o mesmo navegador de sempre.
 
 ```
- vigia (Node)  ── abre o seu Chrome na página do ciclo e reabre se fechar
-               ── impede o Windows de suspender
-               ── lê o Supabase a cada 20 s ──► estado/estado.json ──► painel (PHP)
- Chrome + extensão ── ciclo da página ──► Comprasnet ──► /api/monitoramento/ingest ──► Supabase
+ Monitor PC (Node)  ── fila, vagas, tempos (o ciclo) ──► ponte local ws://127.0.0.1:8787
+        │                                                      │
+        │                                                      ▼
+        │                                      extensão PEPPACORP Monitor (no seu Chrome)
+        │                                        abre/fecha as páginas do Comprasnet
+        │                                        captura o chat ──► /api/monitoramento/ingest ──► Supabase
+        ├── liga o Chrome (minimizado, em branco) se estiver fechado
+        ├── impede o Windows de suspender
+        └── lê o Supabase a cada 20 s ──► estado/estado.json ──► painel (PHP)
 ```
 
 ## Instalar (uma vez)
 
-1. **Requisitos:** Windows, Google Chrome com a extensão PEPPACORP Monitor instalada e o PEPPACORP logado como **administrador** nele, e [Node.js](https://nodejs.org) 20+. O PHP o `iniciar.cmd` baixa sozinho (cópia portátil, na pasta `php`) se não houver.
-2. Rode **`iniciar.cmd`**. Na primeira vez ele cria o `config.json` e abre o bloco de notas: confira o `servidor` (o endereço real do PEPPACORP) e o `perfil` do Chrome (veja abaixo). Rode o `iniciar.cmd` de novo.
-3. Ele abre a tela em `http://127.0.0.1:8080` e o Chrome na página do ciclo. **Na primeira vez**, clique em **Iniciar ciclo** nessa página. Depois disso o ciclo volta sozinho sempre que a página abrir.
-4. Para abrir tudo ao ligar o PC: **`registrar-inicializacao.cmd`**.
+1. **Requisitos:** Windows, Google Chrome com a extensão **PEPPACORP Monitor v1.3.0 ou mais nova** (pasta `extension` do projeto; veja "Atualizar a extensão") e [Node.js](https://nodejs.org) 22+. O PHP o `iniciar.cmd` baixa sozinho (cópia portátil, na pasta `php`) se não houver.
+2. Entre no Comprasnet (gov.br) nesse Chrome, uma vez, para a sessão ficar guardada.
+3. Rode **`iniciar.cmd`**. Na primeira vez ele cria o `config.json` e abre o bloco de notas: confira o `perfil` do Chrome (veja abaixo). Rode o `iniciar.cmd` de novo.
+4. Ele abre a tela em `http://127.0.0.1:8080` e liga o ciclo. Se o Chrome estiver fechado, liga um Chrome minimizado e em branco só para a extensão ter onde rodar.
+5. Para abrir tudo ao ligar o PC: **`registrar-inicializacao.cmd`**.
+
+### Atualizar a extensão
+
+A extensão da pasta `extension` (v1.3.0+) é a que se conecta ao Monitor PC. Depois de copiar os arquivos para a pasta onde ela está instalada, abra `chrome://extensions` e clique em **recarregar** na extensão. A tela do Monitor PC mostra "Extensão conectada" assim que ela se conecta (em até 30 s).
 
 ### Qual `perfil` do Chrome?
 
-É o perfil onde a extensão está instalada. O padrão é `Default`. Para conferir, abra `chrome://version` no Chrome certo e veja "Caminho do perfil": o último nome da pasta (`Default`, `Profile 1`…) é o valor. Para usar o Edge, ponha `"navegador": "edge"`.
+É o perfil onde a extensão está instalada. O padrão é `Default`. Para conferir, abra `chrome://version` no Chrome certo e veja "Caminho do perfil": o último nome da pasta (`Default`, `Profile 1`…) é o valor. Para usar o Edge, ponha `"navegador": "edge"`. Se a extensão estiver nos dois (Chrome e Edge), o Monitor PC obedece só o navegador configurado.
 
 ## Como usa
 
-- A tela mostra: Chrome aberto ou não, compras monitoradas, capturadas na última hora, mensagens gravadas na última hora, nunca capturadas, a última captura e uma tabela com cada compra (situação, mensagens e data da última captura), mais o registro do vigia.
-- **Pausar / Retomar:** o vigia deixa de reabrir o Chrome. **Não para o ciclo que já está rodando na página:** para isso use o botão Parar na própria página do ciclo.
-- **Abrir página do ciclo:** abre a página no seu Chrome (o ciclo retoma sozinho se estava ligado).
-- **Sem capturas há 45 min** com o Chrome aberto: a tela avisa (a aba do ciclo pode ter fechado). Com `"reabrir_se_inativo": true` o vigia abre a página sozinho; só ligue depois de publicar a versão nova do servidor (ela impede dois ciclos ao mesmo tempo).
+- A tela mostra: se o ciclo está rodando, a extensão conectada, o Chrome, a volta do ciclo, quantas compras já foram feitas e quantas estão abertas agora, compras monitoradas, capturadas na última hora, mensagens gravadas na última hora, uma tabela com **o que o ciclo está fazendo com cada compra** (abrindo, capturando, captcha, recusada pelo portal…) e a data da última captura, mais o registro do Monitor PC.
+- **Parar ciclo / Iniciar ciclo:** para o ciclo e fecha no Chrome as páginas do Comprasnet que ele abriu; a escolha fica lembrada mesmo se o PC reiniciar.
+- **Captcha e login do gov.br** continuam sendo feitos por você, no Chrome. Quando o portal pede verificação, a extensão mostra a janela e avisa; a tela mostra "Resolva o captcha no Chrome" na compra. Se o Comprasnet recusar o acesso em duas das últimas compras (sessão expirada), o ciclo avisa e espera 2 min antes de tentar de novo.
 - O alarme sonoro e o pop-up continuam vindo da extensão.
+
+### O ciclo (mesmos tempos do antigo ciclo da página)
+
+- 6 vagas: 2 janelas minimizadas × 3 abas, uma abertura a cada 4 s. Quando uma compra termina (ou é pulada), a vaga dela já abre a próxima: uma compra lenta não segura as outras.
+- Cada compra tem 1 min para o portal responder e 5 min para importar o chat; depois a página é fechada.
+- Ordem da fila: nunca capturadas, favoritas, depois da mais antiga para a mais recente; quem acabou volta para o fim. Compras cadastradas agora passam na frente.
+- Uma volta pela fila nunca dura menos de 1 min.
 
 ## Ficar ininterrupto
 
-- O vigia reabre o Chrome se ele for fechado, e o `iniciar.cmd` reabre o vigia se o processo cair.
-- Enquanto o vigia roda, o Windows **não suspende** (a tela pode apagar).
+- O Monitor PC religa o Chrome se ele for fechado, e o `iniciar.cmd` reabre o Monitor PC se o processo cair.
+- Se o Monitor PC reiniciar, a extensão reconecta sozinha (tenta a cada 30 s).
+- Enquanto ele roda, o Windows **não suspende** (a tela pode apagar).
 - Deixe a sessão do Windows aberta (sem logoff): o Chrome precisa de uma sessão de usuário.
 
 ## Cuidados
 
-- **Um ciclo só.** Não deixe o ciclo ligado em outro navegador ou computador ao mesmo tempo: as mesmas compras abririam em dobro e o Comprasnet recusa acessos em excesso. (Na mesma máquina, a versão nova do servidor já trava para um ciclo por navegador.)
-- Captcha e login do gov.br continuam sendo feitos por você, no Chrome, como sempre.
+- **Um ciclo só.** Não deixe o ciclo ligado em outro lugar ao mesmo tempo (o botão "Iniciar ciclo" da página do PEPPACORP, ou outro PC): as mesmas compras abririam em dobro e o Comprasnet recusa acessos em excesso. Com o Monitor PC conectado, a extensão recusa o ciclo da página e mostra um aviso.
+- A ponte só aceita conexão deste PC (127.0.0.1) e só da extensão do navegador, nunca de uma página da web. Se a porta 8787 estiver ocupada, troque `porta_extensao` no `config.json` e, na extensão, grave a mesma porta (`chrome.storage.local.set({peppa_pc_porta: NNNN})` no console do service worker).
 - O `config.json` não guarda senhas nem chaves. A leitura do Supabase usa o `.env.local` do projeto (`supabase_env`).
 
 ## Teste
 
-`npm run teste` testa o vigia com um navegador e um Supabase **de mentira** (abre o ciclo quando o Chrome fecha, respeita Pausar e Retomar, calcula o resumo da tela, avisa a falta de capturas). Ele **não** abre o seu Chrome de verdade nem toca no Comprasnet.
+`npm run teste` testa tudo com uma extensão, um navegador e um Supabase **de mentira** (a ponte WebSocket é de verdade): conexão e recusa de páginas da web, ordem da fila e vagas, captcha, portal que não responde, recusas, extensão desconectada, parar e ligar, a tela. Ele **não** abre o seu Chrome de verdade nem toca no Comprasnet.
 
 ## Arquivos
 
 | Arquivo | Para quê |
 | --- | --- |
-| `vigia/vigia.mjs` | Programa principal: vigia o Chrome e alimenta a tela |
-| `vigia/navegador.mjs` | Acha o Chrome/Edge, confere se está aberto e abre a página do ciclo |
+| `vigia/vigia.mjs` | Programa principal: liga o ciclo, vigia o Chrome e a extensão, alimenta a tela |
+| `vigia/ciclo.mjs` | O ciclo: fila, vagas, tempos, recusas (porte do antigo `cicloAdmin.ts`) |
+| `vigia/ponte.mjs` | Servidor local (WebSocket) onde a extensão se conecta; comandos abrir/fechar e andamento da captura |
+| `vigia/navegador.mjs` | Acha o Chrome/Edge, confere se está aberto e o liga minimizado |
 | `vigia/banco.mjs` | Lê as compras e a contagem de mensagens no Supabase |
 | `vigia/estado.mjs`, `vigia/acordado.ps1` | Arquivos de estado e comandos da tela; manter o Windows acordado |
 | `painel/index.php`, `painel/api.php` | Tela de acompanhamento |

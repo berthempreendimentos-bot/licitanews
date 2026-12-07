@@ -2,7 +2,7 @@
 declare(strict_types=1);
 // API da tela de acompanhamento. Só lê/escreve arquivos da pasta "estado" (o vigia Node cuida do resto).
 //   GET  api.php?acao=estado   → situação atual do vigia
-//   POST api.php?acao=comando  → corpo {"acao":"iniciar|parar|abrir_pagina"}; o vigia lê e executa
+//   POST api.php?acao=comando  → corpo {"acao":"iniciar|parar"} (liga/para o ciclo); o vigia lê e executa
 // O painel só deve ser servido em 127.0.0.1 (iniciar.cmd já faz isso).
 
 header('Content-Type: application/json; charset=utf-8');
@@ -85,8 +85,8 @@ if ($acao === 'estado' && $_SERVER['REQUEST_METHOD'] === 'GET') {
         'online' => $estado !== null && $idade !== null && $idade <= 10,
         'idade_s' => $idade,
         'vigiando' => $pref === null ? true : ($pref['vigiando'] ?? true) !== false,
-        // Texto de exemplo (SEU-APP) não conta como configurado.
-        'config_ok' => !empty($cfg['servidor']) && stripos((string) $cfg['servidor'], 'SEU-APP') === false,
+        // O servidor é só informativo (o ciclo lê o Supabase pelo supabase_env): basta existir o config.json.
+        'config_ok' => $cfg !== [],
         'servidor' => $cfg['servidor'] ?? null,
         'estado' => $estado,
         'agora' => gmdate('c'),
@@ -101,7 +101,7 @@ if ($acao === 'comando') {
     if (!in_array($host, ['127.0.0.1', 'localhost', '[::1]'], true)) responder(403, ['erro' => 'o painel só aceita comandos locais']);
     $corpo = json_decode((string) file_get_contents('php://input'), true);
     $cmd = is_array($corpo) ? (string) ($corpo['acao'] ?? '') : '';
-    if (!in_array($cmd, ['iniciar', 'parar', 'abrir_pagina'], true)) responder(400, ['erro' => 'comando desconhecido']);
+    if (!in_array($cmd, ['iniciar', 'parar'], true)) responder(400, ['erro' => 'comando desconhecido']);
 
     @mkdir($pasta, 0777, true);
     $estado = lerJson($pasta . DIRECTORY_SEPARATOR . 'estado.json');

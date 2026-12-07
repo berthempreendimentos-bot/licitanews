@@ -1,8 +1,8 @@
 // Estado do vigia: o que a tela (PHP) mostra e os comandos que ela manda.
 // Tudo em arquivos na pasta "estado": o PHP e o Node não precisam falar por rede.
 //   estado.json      → fotografia atual (reescrita ~1x por segundo, com o "batimento")
-//   comando.json     → pedido da tela (iniciar, parar, abrir_pagina, encerrar); o vigia lê e apaga
-//   preferencia.json → se o vigia deve manter o Chrome do ciclo aberto (lembra o "Pausar" mesmo depois de reiniciar o PC)
+//   comando.json     → pedido da tela (iniciar, parar, encerrar); o vigia lê e apaga
+//   preferencia.json → se o ciclo deve rodar (lembra o "Parar ciclo" mesmo depois de reiniciar o PC)
 //   log.txt          → histórico em texto
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,7 +20,11 @@ export function criarEstado(dir, inicial = {}) {
   const e = {
     vigia: { pid: process.pid, iniciado: new Date().toISOString(), batimento: new Date().toISOString(), versao: '2.0.0' },
     navegador: { nome: 'chrome', perfil: 'Default', rodando: false, aberturas: 0, ultima_abertura: null },
-    pagina: '',
+    // Extensão PEPPACORP Monitor conectada à ponte local (é ela que abre e captura as páginas do portal).
+    extensao: { conectada: false, versao: '', desde: null, porta: 0 },
+    // O ciclo (rodando aqui): volta atual, quantas compras feitas e abertas agora, quantas compras na fila, o que está esperando.
+    ciclo: { ligado: false, volta: 1, feitas: 0, em_andamento: 0, na_fila: 0, ativas: 0, aguardando: '', aviso: '' },
+    situacao: {}, // codigo_compra → { estado, synced, detalhe, em }: o que o ciclo está fazendo com cada compra
     pausado: false,
     resumo: { compras: 0, nunca_capturadas: 0, favoritas: 0, capturadas_1h: 0, mensagens_1h: null, ultima_captura: null },
     compras: [],

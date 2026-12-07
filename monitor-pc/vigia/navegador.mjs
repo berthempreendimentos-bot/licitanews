@@ -1,6 +1,7 @@
 // O Chrome (ou Edge) de verdade, o mesmo do seu dia a dia, onde a extensão PEPPACORP Monitor está
-// instalada. O vigia só confere se ele está aberto e abre a página do ciclo: nada de automação,
-// então o portal enxerga o mesmo navegador de sempre. Quem captura é a extensão.
+// instalada. O vigia só confere se ele está aberto (e o liga, minimizado, se não estiver): nada de
+// automação, então o portal enxerga o mesmo navegador de sempre. Quem abre as páginas do Comprasnet
+// e captura é a extensão, a pedido do ciclo.
 import fs from 'node:fs';
 import { execFile, spawn } from 'node:child_process';
 
@@ -41,14 +42,19 @@ export function criarNavegador(cfg) {
     });
   }
 
-  /** Abre a URL numa janela nova do perfil que tem a extensão (se o navegador já estiver aberto, reaproveita). */
-  function abrir(url) {
-    const filho = spawn(exe, [`--profile-directory=${perfil}`, '--new-window', url], { detached: true, stdio: 'ignore' });
+  /**
+   * Liga o navegador (perfil que tem a extensão) numa janela MINIMIZADA e em branco. Só serve para a
+   * extensão ter onde rodar: quem abre as páginas do Comprasnet é ela, a pedido do ciclo.
+   * Se o navegador já estiver aberto, a janela em branco entra nele (minimizada) e não atrapalha.
+   */
+  function abrirVazio() {
+    const linha = `start "" /min "${exe}" --profile-directory="${perfil}" about:blank`;
+    const filho = spawn('cmd.exe', ['/d', '/s', '/c', linha], { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true });
     filho.on('error', () => {});
     filho.unref();
   }
 
-  return { nome, perfil, exe, estaRodando, abrir };
+  return { nome, perfil, exe, estaRodando, abrirVazio };
 }
 
 /**

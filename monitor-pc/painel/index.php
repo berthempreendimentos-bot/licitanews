@@ -68,12 +68,12 @@ header('Cache-Control: no-store');
   <header>
     <h1>Monitor PC <small id="servidor">PEPPACORP — vigia do ciclo de monitoramento</small></h1>
     <span class="pill" id="pill"><i></i><span id="pillTxt">Conectando…</span></span>
-    <button id="btnPagina" title="Abre a página do ciclo no seu Chrome (o ciclo retoma sozinho se estava ligado)">Abrir página do ciclo</button>
+    <a href="extensao.php" style="font:inherit;font-weight:600;border:1px solid var(--borda);background:var(--card);color:var(--txt);padding:7px 14px;border-radius:8px;text-decoration:none" title="Baixar a extensão PEPPACORP Monitor atualizada">Baixar extensão</a>
     <button id="btnAcao" class="principal" disabled>…</button>
   </header>
 
   <div id="faixas"></div>
-  <div class="faixa info">A captura é feita pela extensão no seu Chrome, na página do ciclo. Aqui você acompanha o que chega ao banco de dados.</div>
+  <div class="faixa info">O ciclo roda aqui, no Monitor PC: ele decide qual compra atualizar e o seu Chrome só abre as páginas do Comprasnet (a extensão captura o chat). Não precisa deixar nenhuma página do PEPPACORP aberta.</div>
 
   <div class="cards" id="cards"></div>
 
@@ -90,7 +90,7 @@ header('Cache-Control: no-store');
   </section>
 
   <section class="bloco">
-    <h2>Registro do vigia</h2>
+    <h2>Registro do Monitor PC</h2>
     <div id="log"></div>
   </section>
   <footer id="rodape"></footer>
@@ -110,6 +110,23 @@ header('Cache-Control: no-store');
     return d ? d + 'd ' + h + 'h' : h ? h + 'h ' + m + 'min' : m ? m + 'min' : s + 's';
   }
   function atras(iso) { if (!iso) return '—'; var s = (Date.now() - new Date(iso).getTime()) / 1000; return s < 5 ? 'agora' : 'há ' + duracao(s * 1000); }
+
+  /** O que o ciclo está fazendo com a compra agora (ou fez há pouco): [rótulo, classe] ou null. */
+  var ROTULO = {
+    fila: ['Na fila', ''], abrindo: ['Abrindo no Comprasnet…', 'ativo'], capturando: ['Capturando…', 'ativo'],
+    captcha: ['Resolva o captcha no Chrome', 'aviso'], concluido: ['Capturada agora', 'ok'], incompleto: ['Captura incompleta', 'aviso'],
+    encerrado: ['Encerrada no portal', ''], nao_monitorada: ['Não monitorada', ''], sem_chat: ['Sem chat no portal', ''],
+    sem_acesso: ['Portal recusou o acesso', 'erro'], sem_resposta: ['Portal não respondeu', 'erro'], tempo: ['Demorou demais', 'aviso'],
+    erro: ['Não abriu', 'erro'], parado: ['Parada', '']
+  };
+  function vivo(s) {
+    if (!s || !ROTULO[s.estado]) return null;
+    var emAndamento = s.estado === 'fila' || s.estado === 'abrindo' || s.estado === 'capturando' || s.estado === 'captcha';
+    if (!emAndamento && (Date.now() - new Date(s.em).getTime()) > 600000) return null; // resultado antigo: vale a idade da captura
+    var r = ROTULO[s.estado].slice();
+    if (s.estado === 'concluido' && s.synced) r[0] = 'Capturada agora (+' + s.synced + ' msg)';
+    return r;
+  }
 
   /** Rótulo da compra pela idade da última captura gravada no banco. */
   function situacao(iso) {
@@ -140,28 +157,29 @@ header('Cache-Control: no-store');
 
   function render(d) {
     var pill = document.getElementById('pill'), txt = document.getElementById('pillTxt');
-    var btn = document.getElementById('btnAcao'), btnPagina = document.getElementById('btnPagina');
+    var btn = document.getElementById('btnAcao');
     var faixas = document.getElementById('faixas'); faixas.textContent = '';
     if (!d) { pill.className = 'pill erro'; txt.textContent = 'Painel sem conexão'; btn.disabled = true; btn.textContent = '…'; return; }
 
-    var e = d.estado || {}, nav = e.navegador || {}, res = e.resumo || {}, banco = e.banco || {};
+    var e = d.estado || {}, nav = e.navegador || {}, res = e.resumo || {}, banco = e.banco || {}, ext = e.extensao || {}, ciclo = e.ciclo || {}, sit = e.situacao || {};
     if (d.servidor) document.getElementById('servidor').textContent = 'Servidor: ' + d.servidor;
 
     var estadoTxt, cls, acao, rotuloBtn;
     if (!d.config_ok) { estadoTxt = 'Falta configurar'; cls = 'erro'; acao = null; rotuloBtn = 'Ligar vigia'; }
     else if (!d.online) { estadoTxt = 'Vigia desligado'; cls = ''; acao = 'iniciar'; rotuloBtn = 'Ligar vigia'; }
-    else if (e.pausado) { estadoTxt = 'Pausado'; cls = 'aviso'; acao = 'iniciar'; rotuloBtn = 'Retomar'; }
-    else if (nav.rodando) { estadoTxt = 'Chrome aberto'; cls = 'ok'; acao = 'parar'; rotuloBtn = 'Pausar'; }
-    else { estadoTxt = 'Abrindo o Chrome…'; cls = 'aviso'; acao = 'parar'; rotuloBtn = 'Pausar'; }
+    else if (e.pausado) { estadoTxt = 'Ciclo parado'; cls = 'aviso'; acao = 'iniciar'; rotuloBtn = 'Iniciar ciclo'; }
+    else if (!nav.rodando) { estadoTxt = 'Ligando o Chrome…'; cls = 'aviso'; acao = 'parar'; rotuloBtn = 'Parar ciclo'; }
+    else if (!ext.conectada) { estadoTxt = 'Aguardando a extensão'; cls = 'aviso'; acao = 'parar'; rotuloBtn = 'Parar ciclo'; }
+    else { estadoTxt = 'Ciclo rodando'; cls = 'ok'; acao = 'parar'; rotuloBtn = 'Parar ciclo'; }
     pill.className = 'pill ' + cls; txt.textContent = estadoTxt;
     btn.textContent = rotuloBtn; btn.disabled = !acao || enviando; btn.onclick = function () { if (acao) comando(acao); };
-    btnPagina.disabled = enviando || !d.config_ok; btnPagina.onclick = function () { comando('abrir_pagina'); };
 
     function faixa(cls2, t2) { faixas.appendChild(el('div', 'faixa ' + cls2, t2)); }
-    if (!d.config_ok) faixa('erro', 'Preencha o servidor no config.json (pasta monitor-pc) e recarregue esta página.');
-    else if (!d.online) faixa('info', 'O vigia não está rodando. Clique em "Ligar vigia" ou execute iniciar.cmd.');
+    if (!d.config_ok) faixa('erro', 'Falta o config.json na pasta monitor-pc (copie config.example.json) e recarregue esta página.');
+    else if (!d.online) faixa('info', 'O Monitor PC não está rodando. Clique em "Ligar vigia" ou execute iniciar.cmd.');
     if (d.online && e.aviso) faixa('aviso', e.aviso);
-    if (d.online && e.pausado) faixa('info', 'Vigilância pausada: o Chrome não será reaberto sozinho. O ciclo que já está rodando na página continua até você pará-lo lá.');
+    if (d.online && ciclo.aviso && ciclo.aviso !== e.aviso) faixa('aviso', ciclo.aviso);
+    if (d.online && e.pausado) faixa('info', 'Ciclo parado: nenhuma página do Comprasnet será aberta e o Chrome não será religado sozinho.');
     if (d.online && banco.ok === false) faixa('erro', 'Não consegui ler o Supabase: ' + banco.erro);
 
     // Cartões
@@ -174,6 +192,8 @@ header('Cache-Control: no-store');
       [res.nunca_capturadas || 0, 'nunca capturadas'],
       [ult ? atras(ult) : '—', 'última captura'],
       [d.online ? (nav.rodando ? 'Aberto' : 'Fechado') : '—', 'Chrome' + (nav.perfil ? ' (perfil ' + nav.perfil + ')' : '')],
+      [d.online ? (ext.conectada ? 'Conectada' : 'Desconectada') : '—', 'extensão' + (ext.conectada && ext.versao ? ' v' + ext.versao : '')],
+      [d.online && !e.pausado ? 'Volta ' + (ciclo.volta || 1) : '—', 'do ciclo' + (d.online && !e.pausado ? ' · ' + (ciclo.em_andamento || 0) + ' abertas agora · ' + (ciclo.feitas || 0) + ' de ' + (ciclo.ativas || 0) + ' feitas' : '')],
       [d.online && e.vigia ? duracao(Date.now() - new Date(e.vigia.iniciado).getTime()) : '—', 'vigia ligado há']
     ];
     var c = document.getElementById('cards'); c.textContent = '';
@@ -183,7 +203,13 @@ header('Cache-Control: no-store');
     var filtro = (document.getElementById('busca').value || '').trim().toLowerCase();
     var linhas = compras.filter(function (cp) {
       return !filtro || (cp.codigo_compra + ' ' + (cp.titulo || '') + ' ' + (cp.orgao || '')).toLowerCase().indexOf(filtro) !== -1;
-    }).sort(function (a, b) { return (b.ultima_captura || '').localeCompare(a.ultima_captura || ''); });
+    }).sort(function (a, b) {
+      // O que está sendo capturado agora vem primeiro; depois as capturadas mais recentemente.
+      var fa = sit[a.codigo_compra] && (sit[a.codigo_compra].estado === 'abrindo' || sit[a.codigo_compra].estado === 'capturando' || sit[a.codigo_compra].estado === 'captcha') ? 1 : 0;
+      var fb = sit[b.codigo_compra] && (sit[b.codigo_compra].estado === 'abrindo' || sit[b.codigo_compra].estado === 'capturando' || sit[b.codigo_compra].estado === 'captcha') ? 1 : 0;
+      if (fa !== fb) return fb - fa;
+      return (b.ultima_captura || '').localeCompare(a.ultima_captura || '');
+    });
     var total = linhas.length, visiveis = mostrarTodas ? linhas : linhas.slice(0, LIMITE);
     var corpo = document.getElementById('corpo'); corpo.textContent = '';
     visiveis.forEach(function (cp) {
@@ -193,7 +219,15 @@ header('Cache-Control: no-store');
       var sub = [cp.orgao, cp.uf].filter(Boolean).join(' · '); if (sub) td.appendChild(el('small', '', sub));
       if (cp.favorita) td.appendChild(el('small', '', '★ favorita'));
       tr.appendChild(td);
-      td = el('td'); td.appendChild(el('span', 'tag ' + s[1], s[0]));
+      td = el('td');
+      var v = vivo(sit[cp.codigo_compra]);
+      if (v) {
+        td.appendChild(el('span', 'tag ' + v[1], v[0]));
+        var det = sit[cp.codigo_compra].detalhe; if (det) td.appendChild(el('small', '', det));
+        td.appendChild(el('small', '', s[0]));
+      } else {
+        td.appendChild(el('span', 'tag ' + s[1], s[0]));
+      }
       if (cp.situacao_monitoramento) td.appendChild(el('small', '', cp.situacao_monitoramento));
       tr.appendChild(td);
       tr.appendChild(el('td', 'num', cp.mensagens ? String(cp.mensagens) : '—'));
