@@ -91,7 +91,11 @@ export default function Alertas() {
   const listaFiltrada = useMemo(() => {
     const buscaLimpa = busca.trim().toLowerCase();
 
-    return items.filter((a) => {
+    // Mais recentes na frente (data do alerta, a mesma que aparece no cartão); sem data válida vai para o fim.
+    const quando = (a: Alert) => { const t = Date.parse(a.created_at); return Number.isNaN(t) ? -Infinity : t; };
+    const maisRecentesPrimeiro = [...items].sort((x, y) => quando(y) - quando(x) || (x.id < y.id ? -1 : 1));
+
+    return maisRecentesPrimeiro.filter((a) => {
       // Filtro de Leitura
       if (statusFiltro === "nao_lidos" && a.lido) return false;
       if (statusFiltro === "lidos" && !a.lido) return false;
