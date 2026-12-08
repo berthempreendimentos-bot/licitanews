@@ -11,6 +11,7 @@ import {
 import { AuthGate } from "./AuthGate";
 import { AlertasDocumentos } from "./AlertasDocumentos";
 import { ExtensaoPonte } from "./ExtensaoPonte";
+import { AlarmeTempoReal } from "./AlarmeTempoReal";
 import { CicloAdminAuto } from "./CicloAdminAuto";
 import { BotaoSair } from "./BotaoSair";
 import { IAStatus } from "./IAStatus";
@@ -128,6 +129,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <AuthGate>
       <AlertasDocumentos />
       <ExtensaoPonte />
+      <AlarmeTempoReal />
       <CicloAdminAuto />
       <div className="flex min-h-screen">
         <aside className={`hidden lg:block shrink-0 fixed inset-y-0 left-0 transition-[width] ${collapsed ? "w-16" : "w-64"}`}>

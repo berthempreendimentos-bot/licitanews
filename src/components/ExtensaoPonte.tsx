@@ -1,8 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import { BellRing, VolumeX } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { db, useCollection, useEmpresa } from "@/lib/store";
 import { normalizeRawMessage } from "@/lib/monitor";
 import { ingestLocal } from "@/lib/ingestLocal";
@@ -56,30 +54,5 @@ export function ExtensaoPonte() {
     return () => window.removeEventListener("message", onMessage);
   }, []);
 
-  return <FaixaAlarme />;
-}
-
-/** Faixa no topo enquanto o alarme da extensão está tocando, com o botão para silenciar. */
-function FaixaAlarme() {
-  const [tocando, setTocando] = useState(false);
-  useEffect(() => {
-    function onMessage(ev: MessageEvent) {
-      if (ev.source === window && ev.data?.type === "PEPPA_EXT_ALARM") setTocando(!!ev.data.on);
-    }
-    window.addEventListener("message", onMessage);
-    window.postMessage({ type: "PEPPA_EXT_ALARM_STATUS" }, window.location.origin);
-    return () => window.removeEventListener("message", onMessage);
-  }, []);
-  if (!tocando) return null;
-  return (
-    <div role="alert" className="fixed inset-x-0 top-0 z-[60] flex flex-wrap items-center justify-center gap-3 bg-red-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg">
-      <BellRing size={18} className="animate-bounce" />
-      <span>Alarme tocando: chegou mensagem importante no chat do pregão.</span>
-      <Link href="/monitoramento" className="underline underline-offset-2">Ver mensagens</Link>
-      <button className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-red-700"
-        onClick={() => { setTocando(false); window.postMessage({ type: "PEPPA_EXT_SILENCE" }, window.location.origin); }}>
-        <VolumeX size={14} /> Silenciar
-      </button>
-    </div>
-  );
+  return null;
 }

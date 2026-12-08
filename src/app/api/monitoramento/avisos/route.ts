@@ -88,6 +88,7 @@ export async function GET(req: Request) {
     id: ultima ? (ultima.id as string) : idCursor,
     disparos: linhas.map((r) => ({
       ...(r.data as Record<string, unknown>),
+      id: r.id as string, // a página e a extensão usam o id para não tocar o mesmo aviso duas vezes
       // A configuração de quem recebeu o aviso (só na união: cada conta tem a sua).
       ...(userId ? {} : { alertas: configs.get(r.user_id as string) }),
     })),

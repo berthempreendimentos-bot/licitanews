@@ -309,7 +309,27 @@ async function stopAlarm() {
   await setAlarmState(false);
 }
 
-function avisar(codigo, data) {
+// ===== Quem toca cada aviso: a página ou a extensão =====
+// Todo aviso é gravado no banco com um id. A página do PEPPACORP, se estiver aberta, o recebe em tempo real
+// e toca na hora; a extensão (resposta da ingestão ou busca a cada 30 s) é a reserva. Quem "reivindicar"
+// o id primeiro toca; o outro não toca de novo.
+const TRATADOS_MAX = 300;
+let tratadosFila = Promise.resolve();
+
+function reivindicar(id, claim) {
+  const r = tratadosFila.then(async () => {
+    const { peppa_disparos_tratados: lista = [] } = await chrome.storage.local.get('peppa_disparos_tratados');
+    if (lista.includes(id)) return 'ja_tocou';
+    if (!claim) return 'nao_reivindicado';
+    lista.push(id);
+    await chrome.storage.local.set({ peppa_disparos_tratados: lista.slice(-TRATADOS_MAX) });
+    return 'liberado';
+  });
+  tratadosFila = r.catch(() => {});
+  return r;
+}
+
+async function avisar(codigo, data) {
   const cfg = Object.assign({}, ALARME_PADRAO, (data && data.alertas) || {});
   let lista = (data && data.disparos) || null;
   // Servidor antigo (sem "disparos"): avisa só as menções, como antes.
@@ -318,6 +338,13 @@ function avisar(codigo, data) {
       tipo: 'Menção', titulo: 'Menção a "' + (m.termo_encontrado || '') + '" — compra ' + codigo, mensagem: m.texto,
     }));
   }
+  // Avisos que a página já tocou (ou que a extensão já tocou antes) ficam de fora.
+  const novos = [];
+  for (const d of lista) {
+    if (d && d.id && (await reivindicar(d.id, true)) === 'ja_tocou') continue;
+    novos.push(d);
+  }
+  lista = novos;
   if (!lista.length) return;
   if (cfg.popup) {
     const um = lista.length === 1;
@@ -468,6 +495,11 @@ chrome.runtime.onMessage.addListener((req, sender, sendResponse) => {
       return false;
     }
     openComprasnet(String(req.url || ''), !!req.show, req.janela).then(sendResponse).catch((e) => sendResponse({ ok: false, error: String(e) }));
+    return true;
+  }
+  if (req.action === 'peppa_claim') {
+    // A página recebeu um aviso em tempo real e pergunta se pode tocar (claim) ou só se já foi tocado.
+    reivindicar(String(req.id || ''), !!req.claim).then((status) => sendResponse({ status })).catch(() => sendResponse({ status: 'liberado' }));
     return true;
   }
   if (req.action === 'peppa_silence' || req.action === 'peppa_alarm_finished') {

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { serviceClient } from "@/lib/supabase";
 import { ehAdmin } from "@/lib/adminServidor";
-import { alertaCorrespondeConfig, alertasDaEmpresa, classifyMessage, disparosPara, enriquecer, findMention, normalizeRawMessage, recente, suspensaoConfirmada, watchTerms } from "@/lib/monitor";
+import { alertaCorrespondeConfig, alertasDaEmpresa, classifyMessage, disparosPara, enriquecer, eventoNoPeriodo, findMention, normalizeRawMessage, recente, suspensaoConfirmada, watchTerms } from "@/lib/monitor";
 import type { Alert, AlertasChat, ChatMessage, Disparo, Empresa, Pregao } from "@/lib/types";
 
 type Linha = { user_id: string; collection: string; id: string; data: unknown };
@@ -26,7 +26,6 @@ export async function POST(req: Request) {
 
   const key = req.headers.get("x-ingest-key") || "";
   if (key.length < 16) return NextResponse.json({ error: "chave inválida" }, { status: 401 });
-  const coletor = req.headers.get("x-coletor") === "1";
 
   const body = (await req.json().catch(() => null)) as { codigo_compra?: string; messages?: Record<string, unknown>[]; since?: string } | null;
   const codigo = String(body?.codigo_compra || "");
@@ -111,16 +110,13 @@ export async function POST(req: Request) {
     const { rows: linhas, ...r } = await processar(sb, uid, empresas.get(uid) ?? EMPRESA_VAZIA, pregao, codigo, msgsUnicas, now);
     rows.push(...linhas);
     maiorSynced = Math.max(maiorSynced, r.synced);
-    // Alarme de quem enviou vai na resposta. Os dos outros usuários ficam guardados e a extensão
-    // de cada um busca em /api/monitoramento/avisos (o administrador não toca alarme pelos outros).
-    // Coletor do PC (header x-coletor): ninguém lê a resposta, então os avisos do próprio
-    // administrador também ficam guardados — a extensão dele os busca em /avisos.
-    if (uid === userId) resposta = r;
-    if (uid !== userId || coletor) {
-      r.disparos.forEach((d, i) => rows.push({
-        user_id: uid, collection: "disparos", id: `disparo:${uid}:${codigo}:${now}:${i}`, data: { ...d, codigo_compra: codigo },
-      }));
-    }
+    // Todo aviso é gravado no banco assim que nasce (inclusive o de quem enviou): a página de cada usuário
+    // o recebe em tempo real (Supabase Realtime) e toca o alarme na hora; a extensão busca em
+    // /api/monitoramento/avisos como reserva. O mesmo id vai na resposta: quem tocar primeiro "reivindica"
+    // o aviso e o outro não toca de novo.
+    const comId = r.disparos.map((d, i) => ({ ...d, id: `disparo:${uid}:${codigo}:${now}:${i}`, codigo_compra: codigo }));
+    comId.forEach((d) => rows.push({ user_id: uid, collection: "disparos", id: d.id, data: d }));
+    if (uid === userId) resposta = { ...r, disparos: comId };
   }
   if (!porUsuario.has(userId) || porUsuario.get(userId)!.status === "Encerrado") resposta.synced = maiorSynced;
   // O menor entre os usuários: quem acabou de cadastrar a compra ainda precisa do histórico inteiro.
@@ -219,7 +215,7 @@ async function processar(
     if (disparo) disparos.push(disparo);
     if (termo || ev) {
       const tipoAlerta = termo ? "Menção" : ev!.evento;
-      if (alertaCorrespondeConfig(tipoAlerta, cfg.eventos)) {
+      if (alertaCorrespondeConfig(tipoAlerta, cfg.eventos) && eventoNoPeriodo(tipoAlerta, cfg, full)) {
         const alert: Alert = {
           id: `alert:${full.id}`,
           tipo: tipoAlerta,

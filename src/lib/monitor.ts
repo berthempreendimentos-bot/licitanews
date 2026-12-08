@@ -98,6 +98,20 @@ export function alertaCorrespondeConfig(tipo: string, eventos: string[]): boolea
 }
 
 /**
+ * O alerta deste tipo vale para esta mensagem? Cada evento escolhido pode valer só "de hoje em diante"
+ * (config.eventos_desde[evento] = data) ou incluir as mensagens anteriores (sem data / "tudo").
+ */
+export function eventoNoPeriodo(tipo: string, cfg: AlertasChat, msg: { data_hora?: string | null; created_at?: string | null }): boolean {
+  const chave = tipo === "Pregoeiro" ? "Mensagem do pregoeiro" : tipo;
+  const desde = cfg.eventos_desde?.[chave];
+  if (!desde || desde === "tudo") return true;
+  const corte = Date.parse(desde);
+  if (Number.isNaN(corte)) return true;
+  const t = horaDaMensagemMs(msg);
+  return t === null || t >= corte;
+}
+
+/**
  * A mensagem é recente o bastante para tocar alarme? (o histórico importado na primeira captura não toca).
  * O portal manda "2026-10-16 11:07:01.800" no horário de Brasília, sem fuso.
  *

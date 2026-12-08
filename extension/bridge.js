@@ -75,6 +75,13 @@
         });
         return;
       }
+      if (d.type === 'PEPPA_PAGE_ALARM_CLAIM') {
+        chrome.runtime.sendMessage({ action: 'peppa_claim', id: d.id, claim: !!d.claim }, function (resp) {
+          if (!isContextValid() || (chrome.runtime && chrome.runtime.lastError)) return;
+          window.postMessage({ type: 'PEPPA_PAGE_ALARM_CLAIM_RESULT', reqId: d.reqId, status: (resp && resp.status) || 'liberado' }, window.location.origin);
+        });
+        return;
+      }
       if (d.type === 'PEPPA_EXT_SILENCE') { chrome.runtime.sendMessage({ action: 'peppa_silence' }); return; }
       if (d.type === 'PEPPA_EXT_TEST_ALARM') { chrome.runtime.sendMessage({ action: 'peppa_test_alarm', alertas: d.alertas }); return; }
       if (d.type === 'PEPPA_EXT_ALARM_STATUS') {

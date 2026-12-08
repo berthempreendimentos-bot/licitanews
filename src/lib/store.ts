@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { supabase } from "./supabase";
-import type { CollectionName, Collections, Empresa } from "./types";
+import type { CollectionName, Collections, Disparo, Empresa } from "./types";
 
 /**
  * Armazenamento genérico por coleção.
@@ -16,6 +16,26 @@ const loaded = new Set<CollectionName>();
 const listeners = new Map<CollectionName, Set<() => void>>();
 const EMPTY: Rec[] = [];
 const LS_PREFIX = "peppacorp:";
+
+/** Aviso de alarme gravado no banco para este usuário (coleção "disparos"), recebido em tempo real. */
+export type DisparoRecebido = Disparo & { id: string; created_at?: string };
+const ouvintesDisparo = new Set<(d: DisparoRecebido) => void>();
+const disparosVistos = new Set<string>();
+let ultimoDisparoEm = "";
+
+/** Chama `fn` a cada aviso novo que entra no banco para o usuário logado (sem repetir o mesmo id). */
+export function aoNovoDisparo(fn: (d: DisparoRecebido) => void): () => void {
+  ouvintesDisparo.add(fn);
+  return () => { ouvintesDisparo.delete(fn); };
+}
+
+function receberDisparo(d: DisparoRecebido) {
+  if (!d.id || disparosVistos.has(d.id)) return;
+  disparosVistos.add(d.id);
+  if (disparosVistos.size > 500) disparosVistos.delete(disparosVistos.values().next().value as string);
+  if (d.created_at && d.created_at > ultimoDisparoEm) ultimoDisparoEm = d.created_at;
+  ouvintesDisparo.forEach((f) => f(d));
+}
 
 function emit(name: CollectionName) {
   listeners.get(name)?.forEach((l) => l());
@@ -113,10 +133,23 @@ const COLECOES: CollectionName[] = [
 export function assinarTempoReal(uid: string): () => void {
   if (!supabase) return () => {};
   const sb = supabase;
+  let jaConectou = false;
+  // Se a conexão cair e voltar (rede, notebook que dormiu), busca os avisos que nasceram nesse intervalo.
+  async function recuperarDisparos() {
+    if (!ultimoDisparoEm) return;
+    const { data } = await sb.from("records").select("id, data, created_at").eq("collection", "disparos")
+      .gt("created_at", ultimoDisparoEm).order("created_at", { ascending: true }).limit(50);
+    for (const r of data ?? []) receberDisparo({ ...(r.data as Disparo), id: r.id as string, created_at: r.created_at as string });
+  }
   const canal = sb
     .channel(`records-${uid}`)
     .on("postgres_changes", { event: "*", schema: "public", table: "records", filter: `user_id=eq.${uid}` }, (ev) => {
-      const linha = (ev.eventType === "DELETE" ? ev.old : ev.new) as { collection?: CollectionName; id?: string; data?: Rec };
+      const linha = (ev.eventType === "DELETE" ? ev.old : ev.new) as { collection?: CollectionName | "disparos"; id?: string; data?: Rec; created_at?: string };
+      // Aviso de alarme: vai direto para quem toca o alarme, assim que entra no banco.
+      if (linha.collection === "disparos") {
+        if (ev.eventType === "INSERT" && linha.id) receberDisparo({ ...(linha.data as unknown as Disparo), id: linha.id, created_at: linha.created_at });
+        return;
+      }
       const nome = linha.collection;
       if (!nome || !loaded.has(nome)) return; // coleção ainda não aberta: carrega fresca quando for usada
       const atual = cache.get(nome) ?? [];
@@ -128,7 +161,12 @@ export function assinarTempoReal(uid: string): () => void {
       }
       emit(nome);
     })
-    .subscribe();
+    .subscribe((status) => {
+      if (status !== "SUBSCRIBED") return;
+      if (!ultimoDisparoEm) ultimoDisparoEm = new Date(Date.now() - 5000).toISOString(); // folga para o relógio do banco
+      if (jaConectou) void recuperarDisparos();
+      jaConectou = true;
+    });
   return () => { void sb.removeChannel(canal); };
 }
 

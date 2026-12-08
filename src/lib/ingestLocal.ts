@@ -1,7 +1,7 @@
 "use client";
 
 import { db } from "./store";
-import { alertaCorrespondeConfig, alertasDaEmpresa, classifyMessage, disparosPara, enriquecer, findMention, recente, watchTerms } from "./monitor";
+import { alertaCorrespondeConfig, alertasDaEmpresa, classifyMessage, disparosPara, enriquecer, eventoNoPeriodo, findMention, horaDaMensagemMs, recente, watchTerms } from "./monitor";
 import { nowIso } from "./format";
 import type { Alert, ChatMessage, Disparo, Empresa, Pregao } from "./types";
 
@@ -34,7 +34,7 @@ export function ingestLocal(pregao: Pregao, msgs: Omit<ChatMessage, "evento">[],
     if (d) disparos.push(d);
     if (termo || ev) {
       const tipoAlerta = termo ? "Menção" : ev!.evento;
-      if (alertaCorrespondeConfig(tipoAlerta, cfg.eventos)) {
+      if (alertaCorrespondeConfig(tipoAlerta, cfg.eventos) && eventoNoPeriodo(tipoAlerta, cfg, { data_hora: m.data_hora, created_at: nowIso() })) {
         alerts.push({
           id: `alert:${m.id}`,
           tipo: tipoAlerta,
@@ -60,6 +60,36 @@ export function ingestLocal(pregao: Pregao, msgs: Omit<ChatMessage, "evento">[],
     });
   }
   return { synced: fresh.length, mentions: found.length, found, disparos, alertas: cfg };
+}
+
+/**
+ * Inclui as mensagens anteriores: cria na lista os alertas do evento escolhido a partir das mensagens que o banco já tem.
+ * Não mexe nos alertas que já existem (nem no "lido"). Devolve quantos alertas novos foram criados.
+ */
+export function incluirAnteriores(evento: string, empresa: Empresa): number {
+  const termos = watchTerms(empresa);
+  const jaTem = new Set(db.get("alerts").map((a) => a.id));
+  const novos: Alert[] = [];
+  for (const m of db.get("chat_messages")) {
+    const id = `alert:${m.id}`;
+    if (jaTem.has(id)) continue;
+    const termo = findMention(m.texto, termos);
+    const ev = classifyMessage(m.texto);
+    const tipo = termo ? "Menção" : ev?.evento;
+    if (!tipo || tipo !== evento) continue;
+    novos.push({
+      id,
+      tipo,
+      titulo: termo ? `Menção a "${termo}" no pregão ${m.codigo_compra}` : `${tipo} — pregão ${m.codigo_compra}`,
+      mensagem: m.texto.slice(0, 300),
+      prioridade: termo ? "Alta" : ev!.prioridade,
+      lido: false,
+      ref: m.codigo_compra,
+      created_at: new Date(horaDaMensagemMs(m) ?? Date.now()).toISOString(),
+    });
+  }
+  db.upsertMany("alerts", novos);
+  return novos.length;
 }
 
 /** Busca retroativa: aplica um termo novo às mensagens já capturadas. */

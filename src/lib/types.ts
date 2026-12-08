@@ -117,10 +117,15 @@ export type AlertasChat = {
   repetir: boolean; // toca até silenciar (no máximo 3 min)
   /** Eventos que disparam: "Menção", "Mensagem do pregoeiro" e os eventos de classifyMessage (CONVOCAÇÃO, PRAZO…). */
   eventos: string[];
+  /**
+   * Por evento: a partir de quando as mensagens geram alerta na lista. Uma data ISO = só mensagens dessa data em diante
+   * ("de hoje em diante"); ausente ou "tudo" = inclui também as anteriores (o histórico já guardado no banco).
+   */
+  eventos_desde?: Record<string, string>;
 };
 
 /** Aviso que a extensão deve dar (pop-up e/ou alarme) para uma mensagem nova. */
-export type Disparo = { tipo: string; titulo: string; mensagem: string };
+export type Disparo = { tipo: string; titulo: string; mensagem: string; id?: string; codigo_compra?: string };
 
 export type Alert = {
   id: string;

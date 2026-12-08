@@ -5,9 +5,11 @@ import Link from "next/link";
 import { ArrowLeft, BellRing, Volume2, VolumeX, MonitorUp } from "lucide-react";
 import { PageHeader } from "@/components/ui";
 import { EventoPonto } from "@/components/EventoTag";
-import { db, useEmpresa } from "@/lib/store";
+import { db, useCollection, useEmpresa } from "@/lib/store";
+import { incluirAnteriores } from "@/lib/ingestLocal";
 import { alertasDaEmpresa, EVENTOS_ALERTA } from "@/lib/monitor";
-import { detectarExtensao } from "@/lib/extensao";
+import { audioPronto } from "@/lib/alarmeSom";
+import { EVENTO_TESTE } from "@/lib/alarmePagina";
 import type { AlertasChat, SomAlarme } from "@/lib/types";
 
 const NOMES_EVENTO: Record<string, { nome: string; dica: string }> = {
@@ -44,18 +46,45 @@ export default function Alarme() {
   // Lê o valor salvo na hora (não o da última renderização): cliques rápidos não se sobrescrevem.
   const atual = () => alertasDaEmpresa(db.get("empresa")[0] ?? empresa);
   const set = (patch: Partial<AlertasChat>) => save({ alertas_chat: { ...atual(), ...patch } });
+  // As mensagens e alertas já guardados são lidos para "incluir as anteriores".
+  const mensagens = useCollection("chat_messages");
+  const alertas = useCollection("alerts");
+  const inicioDeHoje = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.toISOString(); };
+  /** Liga os eventos já escolhendo "de hoje em diante" (o padrão); os que já estavam ligados ficam como estão. */
+  const ligar = (evs: string[]) => {
+    const a = atual();
+    const novos = evs.filter((e) => !a.eventos.includes(e));
+    set({
+      eventos: [...a.eventos, ...novos],
+      eventos_desde: { ...(a.eventos_desde ?? {}), ...Object.fromEntries(novos.map((e) => [e, inicioDeHoje()])) },
+    });
+  };
   const alterna = (ev: string) => {
     const eventos = atual().eventos;
-    set({ eventos: eventos.includes(ev) ? eventos.filter((e) => e !== ev) : [...eventos, ev] });
+    if (eventos.includes(ev)) set({ eventos: eventos.filter((e) => e !== ev) });
+    else ligar([ev]);
+  };
+  /** Escolhe, para um evento, entre só as mensagens de hoje em diante ou incluir as anteriores do banco. */
+  const escolherPeriodo = (ev: string, periodo: "hoje" | "anteriores") => {
+    const a = atual();
+    const desde = { ...(a.eventos_desde ?? {}) };
+    if (periodo === "hoje") {
+      desde[ev] = inicioDeHoje();
+      set({ eventos_desde: desde });
+      return setAviso({ ok: true, texto: `${NOMES_EVENTO[ev]?.nome ?? ev}: só as mensagens de hoje em diante geram alerta.` });
+    }
+    desde[ev] = "tudo";
+    set({ eventos_desde: desde });
+    const n = incluirAnteriores(ev, db.get("empresa")[0] ?? empresa);
+    setAviso({ ok: true, texto: n > 0 ? `${NOMES_EVENTO[ev]?.nome ?? ev}: ${n} alerta(s) criado(s) a partir das mensagens anteriores do banco (veja em Alertas).` : `${NOMES_EVENTO[ev]?.nome ?? ev}: incluindo as anteriores. Não havia mensagens antigas novas para virar alerta.` });
   };
 
   async function testar() {
-    if (!(await detectarExtensao())) {
-      return setAviso({ ok: false, texto: "Instale e conecte a extensão em Conectar Monitor para testar o alarme." });
-    }
     if (!cfg.popup && !cfg.som) return setAviso({ ok: false, texto: "Pop-up e alarme sonoro estão desligados: não há o que testar." });
-    setAviso({ ok: true, texto: cfg.som ? "Tocando o alarme de teste. Silencie pelo pop-up, pela faixa vermelha no topo ou pelo ícone da extensão." : "Pop-up de teste enviado." });
-    window.postMessage({ type: "PEPPA_EXT_TEST_ALARM", alertas: cfg }, window.location.origin);
+    // O teste toca na própria página (é assim que os avisos chegam agora: direto do banco, em tempo real).
+    setAviso({ ok: true, texto: cfg.som ? "Tocando o alarme de teste. Silencie pela faixa vermelha no topo." : "Aviso de teste enviado." });
+    window.dispatchEvent(new Event(EVENTO_TESTE));
+    window.setTimeout(() => { if (cfg.som && !audioPronto()) setAviso({ ok: false, texto: "O navegador ainda não liberou o som desta página: clique em qualquer lugar da página e teste de novo." }); }, 400);
   }
 
   return (
@@ -83,7 +112,7 @@ export default function Alarme() {
               <BellRing size={18} className="text-muted shrink-0" />
               <div className="flex-1">
                 <div className="text-sm font-semibold">Alarme sonoro</div>
-                <div className="text-xs text-muted">Toca pela extensão, mesmo com o PEPPACORP fechado.</div>
+                <div className="text-xs text-muted">Toca aqui na página assim que o aviso entra no banco; com a extensão, também com o PEPPACORP fechado.</div>
               </div>
               <Interruptor rotulo="Alarme sonoro" ligado={cfg.som} onChange={(v) => set({ som: v })} />
             </div>
@@ -124,24 +153,42 @@ export default function Alarme() {
         <section className="card p-5">
           <div className="flex items-center gap-2">
             <h2 className="font-bold text-brand flex-1">Quando avisar</h2>
-            <button className="text-xs font-semibold text-accent" onClick={() => set({ eventos: [...EVENTOS_ALERTA] })}>Marcar todos</button>
+            <button className="text-xs font-semibold text-accent" onClick={() => ligar([...EVENTOS_ALERTA])}>Marcar todos</button>
             <span className="text-muted">·</span>
             <button className="text-xs font-semibold text-muted hover:text-brand" onClick={() => set({ eventos: [] })}>Limpar</button>
           </div>
           <div className="mt-3 divide-y divide-border">
-            {EVENTOS_ALERTA.map((ev) => (
-              <label key={ev} className="flex cursor-pointer items-center gap-3 py-2.5">
-                <input type="checkbox" className="h-4 w-4 accent-black" checked={cfg.eventos.includes(ev)} onChange={() => alterna(ev)} />
-                <EventoPonto evento={ev} />
-                <div>
-                  <div className="text-sm font-semibold">{NOMES_EVENTO[ev]?.nome ?? ev}</div>
-                  <div className="text-xs text-muted">{NOMES_EVENTO[ev]?.dica}</div>
+            {EVENTOS_ALERTA.map((ev) => {
+              const ligado = cfg.eventos.includes(ev);
+              const desde = cfg.eventos_desde?.[ev];
+              const anteriores = !desde || desde === "tudo";
+              const chip = (ativo: boolean) => `rounded-full border px-3 py-1 text-[11px] font-semibold transition ${ativo ? "border-brand bg-brand text-white" : "border-border text-muted hover:border-brand/40"}`;
+              return (
+                <div key={ev} className="py-2.5">
+                  <label className="flex cursor-pointer items-center gap-3">
+                    <input type="checkbox" className="h-4 w-4 accent-black" checked={ligado} onChange={() => alterna(ev)} />
+                    <EventoPonto evento={ev} />
+                    <div>
+                      <div className="text-sm font-semibold">{NOMES_EVENTO[ev]?.nome ?? ev}</div>
+                      <div className="text-xs text-muted">{NOMES_EVENTO[ev]?.dica}</div>
+                    </div>
+                  </label>
+                  {ligado && ev !== "Mensagem do pregoeiro" && (
+                    <div className="ml-[52px] mt-2 flex flex-wrap items-center gap-2" role="group" aria-label={`Período de ${NOMES_EVENTO[ev]?.nome ?? ev}`}>
+                      <button type="button" className={chip(!anteriores)} onClick={() => escolherPeriodo(ev, "hoje")}>De hoje em diante</button>
+                      <button type="button" className={chip(anteriores)} onClick={() => escolherPeriodo(ev, "anteriores")}
+                        disabled={!mensagens.ready || !alertas.ready} title="Cria alertas a partir das mensagens que o banco já tem">
+                        Incluir mensagens anteriores do banco
+                      </button>
+                    </div>
+                  )}
                 </div>
-              </label>
-            ))}
+              );
+            })}
           </div>
           <p className="mt-3 rounded-lg bg-bg p-3 text-xs text-muted">
-            Só mensagens das últimas 2 horas disparam aviso. O histórico importado na primeira captura vira alerta na lista, sem som.
+            Só mensagens das últimas 2 horas tocam o alarme. Em cada item marcado, escolha se o alerta na lista vale só <b>de hoje em diante</b> ou se também
+            inclui as <b>mensagens anteriores</b> que já estão no banco (elas viram alertas na lista, sem som).
           </p>
         </section>
 
