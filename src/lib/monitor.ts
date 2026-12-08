@@ -137,10 +137,27 @@ export function recente(
 }
 
 /**
+ * A mensagem foi gerada no chat há pouco? Usa a hora do chat (inclusive a do rodapé do cartão);
+ * sem ela, cai na regra de `recente` (hora da gravação como referência).
+ */
+export function mensagemRecente(
+  m: { id?: string; texto?: string | null; data_hora?: string | null },
+  agora = Date.now(),
+  janelaMs = 2 * 60 * 60 * 1000,
+  fallback?: string | null,
+) {
+  const t = horaDoChatMs(m);
+  if (t !== null) return agora - t <= janelaMs;
+  return recente(m.data_hora ?? null, agora, janelaMs, fallback);
+}
+
+/**
  * Quando a mensagem foi enviada no portal (ms). Sem hora confiável do portal, usa a de gravação.
  * O portal manda "2026-10-16 11:07:01.800" no horário de Brasília, sem fuso.
  */
-export function horaDaMensagemMs(m: { data_hora?: string | null; created_at?: string | null }): number | null {
+export function horaDaMensagemMs(m: { id?: string; texto?: string | null; data_hora?: string | null; created_at?: string | null }): number | null {
+  const doChat = horaDoChatMs(m);
+  if (doChat !== null) return doChat;
   const dh = m.data_hora ?? null;
   if (dh && horaConfiavel(dh)) {
     const iso = /[zZ]|[+-]\d{2}:?\d{2}$/.test(dh) ? dh : `${dh.replace(" ", "T")}-03:00`;
@@ -165,6 +182,41 @@ export function intervaloVerificacaoMs(idadeUltimaMensagemMs: number | null): nu
   if (idadeUltimaMensagemMs < 3 * 60 * MIN) return 0; // mensagem nas últimas 3 horas: sessão ativa, abre sempre
   if (idadeUltimaMensagemMs < 24 * 60 * MIN) return 10 * MIN; // falou hoje: a cada 10 minutos
   return 30 * MIN; // parada há mais de um dia: a cada 30 minutos
+}
+
+/** "07/12/2026 17:43" (horário de Brasília) -> ms. */
+function msDeDataBR(d: string, mes: string, a: string, h: string, min: string): number | null {
+  const t = Date.parse(`${a}-${mes}-${d}T${h}:${min}:00-03:00`);
+  return Number.isNaN(t) ? null : t;
+}
+
+/**
+ * Quando a mensagem foi gerada NO CHAT do Comprasnet (ms), ou null se não der para saber.
+ * Mensagens lidas da tela (id "…:chat_…") trazem a hora no rodapé do cartão ("07/12/2026 17:43"),
+ * que fica no fim do texto; a data_hora delas pode ser só a data. As demais usam a data_hora do portal.
+ * Nunca usa a hora em que o sistema gravou a mensagem.
+ */
+export function horaDoChatMs(m: { id?: string; texto?: string | null; data_hora?: string | null }): number | null {
+  const doRodape = () => {
+    const todos = [...(m.texto ?? "").matchAll(/(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}):(\d{2})/g)];
+    const u = todos[todos.length - 1];
+    return u ? msDeDataBR(u[1], u[2], u[3], u[4], u[5]) : null;
+  };
+  const doPortal = () => {
+    const dh = m.data_hora ?? null;
+    if (!dh || !horaConfiavel(dh)) return null;
+    const iso = /[zZ]|[+-]\d{2}:?\d{2}$/.test(dh) ? dh : `${dh.replace(" ", "T")}-03:00`;
+    const t = Date.parse(iso);
+    return Number.isNaN(t) ? null : t;
+  };
+  return (m.id ?? "").includes(":chat_") ? (doRodape() ?? doPortal()) : (doPortal() ?? null);
+}
+
+/** Id da mensagem de um alerta (`alert:<compra>:<chave>[:<termo>]`); null se o alerta não vem de uma mensagem. */
+export function idMensagemDoAlerta(alertId: string): string | null {
+  if (!alertId.startsWith("alert:") || alertId.startsWith("alert:doc:") || alertId.startsWith("alert:suspensao:")) return null;
+  const partes = alertId.slice(6).split(":");
+  return /^\d{10,}$/.test(partes[0]) && partes[1] ? `${partes[0]}:${partes[1]}` : null;
 }
 
 /**

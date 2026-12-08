@@ -2,13 +2,14 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { BellRing, CheckCheck, Trash2, Search, X, Tag, ExternalLink, Filter, CheckCircle2 } from "lucide-react";
+import { BellRing, CheckCheck, Clock, Trash2, Search, X, Tag, ExternalLink, Filter, CheckCircle2 } from "lucide-react";
 import { Empty, PageHeader } from "@/components/ui";
 import { corEvento, EventoTag } from "@/components/EventoTag";
 import { TextoComDestaque } from "@/components/TextoComDestaque";
 import { db, useCollection, useEmpresa } from "@/lib/store";
 import { comprasnetUrl } from "@/lib/monitor";
 import { dataBR } from "@/lib/format";
+import { useHoraDasMensagens } from "@/lib/useHoraDasMensagens";
 import type { Alert } from "@/lib/types";
 
 const PRIO: Record<string, string> = {
@@ -140,6 +141,8 @@ export default function Alertas() {
   }
 
   const visiveis = listaFiltrada.slice(0, limite);
+  // Hora em que cada mensagem foi gerada no chat do Comprasnet (só dos alertas que estão na tela).
+  const horasChat = useHoraDasMensagens(visiveis);
 
   return (
     <>
@@ -314,7 +317,15 @@ export default function Alertas() {
                   </p>
 
                   <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-muted">
-                    <span>{dataBR(a.created_at, true)}</span>
+                    {horasChat[a.id] != null && (
+                      <span
+                        className="inline-flex items-center gap-1.5 rounded-md bg-accent-soft px-2 py-1 text-[13px] font-bold text-brand"
+                        title="Dia e horário em que a mensagem foi enviada no chat do Comprasnet"
+                      >
+                        <Clock size={13} /> Mensagem no chat: {dataBR(new Date(horasChat[a.id] as number).toISOString(), true)}
+                      </span>
+                    )}
+                    <span title="Quando o sistema gerou este alerta">{horasChat[a.id] != null ? "Alerta gerado em " : ""}{dataBR(a.created_at, true)}</span>
                     {a.ref && (
                       <span className="font-mono text-[11px]">Pregão: {a.ref}</span>
                     )}

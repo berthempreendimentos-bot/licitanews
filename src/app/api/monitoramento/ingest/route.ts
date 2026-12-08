@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { serviceClient } from "@/lib/supabase";
 import { ehAdmin } from "@/lib/adminServidor";
-import { alertaCorrespondeConfig, alertasDaEmpresa, classifyMessage, disparosPara, enriquecer, eventoNoPeriodo, findMention, hashTexto, mesmaMensagem, normalizeRawMessage, recente, resolverIds, suspensaoConfirmada, watchTerms } from "@/lib/monitor";
+import { alertaCorrespondeConfig, alertasDaEmpresa, classifyMessage, disparosPara, enriquecer, eventoNoPeriodo, findMention, hashTexto, mensagemRecente, mesmaMensagem, normalizeRawMessage, resolverIds, suspensaoConfirmada, watchTerms } from "@/lib/monitor";
 import type { Alert, AlertasChat, ChatMessage, Disparo, Empresa, Pregao } from "@/lib/types";
 
 type Linha = { user_id: string; collection: string; id: string; data: unknown };
@@ -221,7 +221,7 @@ async function processar(
       console.log(`[ingest-fav] MENTION! compra=${codigo} user=${userId} termo="${termo}" texto="${m.texto.slice(0, 100)}"`);
     }
     // A hora do card pode não ter vindo do portal: a hora da INGESTÃO serve de referência.
-    const disparo = recente(m.data_hora, Date.now(), 2 * 60 * 60 * 1000, now) ? disparosPara(cfg, m, termo, ev?.evento ?? null) : null;
+    const disparo = mensagemRecente(m, Date.now(), 2 * 60 * 60 * 1000, now) ? disparosPara(cfg, m, termo, ev?.evento ?? null) : null;
     if (disparo) disparos.push(disparo);
     if (termo || ev) {
       const tipoAlerta = termo ? "Menção" : ev!.evento;

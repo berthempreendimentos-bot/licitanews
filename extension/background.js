@@ -403,16 +403,29 @@ async function buscarAvisos() {
   }
 }
 
-// Clicar no pop-up (ou no botão) silencia; o clique no corpo também leva para o PEPPACORP.
+// Clicar no pop-up (ou no botão) silencia; o clique no corpo do aviso abre a página de Alertas do PEPPACORP
+// para o usuário conferir (usa a aba do sistema que já estiver aberta, ou abre uma nova).
 chrome.notifications.onButtonClicked.addListener(() => { stopAlarm(); });
 chrome.notifications.onClicked.addListener(async (id) => {
   stopAlarm();
   chrome.notifications.clear(id);
   if (id.indexOf('peppa-captcha-') === 0) return;
   const tabs = (await chrome.tabs.query({})).filter((t) => ehPeppacorp(t.url));
+  // Os avisos de mensagem têm id "peppa-<codigo da compra>-<hora>"; os demais só trazem o sistema para a frente.
+  const ehAviso = /^peppa-\d/.test(id);
+  let alvo = null;
+  if (ehAviso) {
+    const cfg = await getConfig();
+    const base = cfg && cfg.peppa_server ? String(cfg.peppa_server).trim().replace(/\/+$/, '') : '';
+    if (base) alvo = base + '/alertas';
+  }
   if (tabs[0]) {
+    const props = { active: true };
+    if (alvo && !String(tabs[0].url || '').startsWith(alvo)) props.url = alvo;
     chrome.windows.update(tabs[0].windowId, { focused: true }).catch(() => {});
-    chrome.tabs.update(tabs[0].id, { active: true }).catch(() => {});
+    chrome.tabs.update(tabs[0].id, props).catch(() => {});
+  } else if (alvo) {
+    chrome.tabs.create({ url: alvo }).catch(() => {});
   }
 });
 

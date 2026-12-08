@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { BellRing, VolumeX, X } from "lucide-react";
 import { aoNovoDisparo, db, useEmpresa, type DisparoRecebido } from "@/lib/store";
 import { alertasDaEmpresa } from "@/lib/monitor";
@@ -19,7 +20,10 @@ type Aviso = { id: string; titulo: string; mensagem: string };
 export function AlarmeTempoReal() {
   const { empresa } = useEmpresa();
   const empresaRef = useRef(empresa);
+  const router = useRouter();
+  const routerRef = useRef(router);
   empresaRef.current = empresa;
+  routerRef.current = router;
   const [aviso, setAviso] = useState<Aviso | null>(null);
   const [tocando, setTocando] = useState(false); // som tocando na página
   const [tocandoExt, setTocandoExt] = useState(false); // alarme tocando na extensão
@@ -53,7 +57,7 @@ export function AlarmeTempoReal() {
       setAviso({ id: d.id, titulo: d.titulo, mensagem: d.mensagem });
       // Som ainda travado pelo navegador: a extensão (se houver) toca; a página só mostra a faixa.
       if (status === "nao_reivindicado") return;
-      if (cfg.popup) notificarNavegador(d.titulo, d.mensagem, d.id, pararAlarme);
+      if (cfg.popup) notificarNavegador(d.titulo, d.mensagem, d.id, () => { pararAlarme(); if (!teste) routerRef.current.push("/alertas"); });
       if (cfg.som) setTocando(tocarAlarme({ tipo: cfg.tipo_som, volume: cfg.volume, repetir: cfg.repetir }, () => setTocando(false)));
     }
     const sair = aoNovoDisparo((d) => { void tratar(d); });

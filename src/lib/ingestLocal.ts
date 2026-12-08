@@ -1,7 +1,7 @@
 "use client";
 
 import { db } from "./store";
-import { alertaCorrespondeConfig, alertasDaEmpresa, classifyMessage, disparosPara, enriquecer, eventoNoPeriodo, findMention, horaDaMensagemMs, recente, resolverIds, watchTerms } from "./monitor";
+import { alertaCorrespondeConfig, alertasDaEmpresa, classifyMessage, disparosPara, enriquecer, eventoNoPeriodo, findMention, horaDaMensagemMs, mensagemRecente, resolverIds, watchTerms } from "./monitor";
 import { nowIso } from "./format";
 import type { Alert, ChatMessage, Disparo, Empresa, Pregao } from "./types";
 
@@ -33,11 +33,11 @@ export function ingestLocal(pregao: Pregao, mensagens: Omit<ChatMessage, "evento
     const termo = findMention(m.texto, terms);
     if (termo) found.push({ termo_encontrado: termo, texto: m.texto.slice(0, 160) });
     // A hora do card pode não ter vindo do portal: a hora da INGESTÃO serve de referência.
-    const d = recente(m.data_hora, Date.now(), 2 * 60 * 60 * 1000, nowIso()) ? disparosPara(cfg, m, termo, ev?.evento ?? null) : null;
+    const d = mensagemRecente(m, Date.now(), 2 * 60 * 60 * 1000, nowIso()) ? disparosPara(cfg, m, termo, ev?.evento ?? null) : null;
     if (d) disparos.push(d);
     if (termo || ev) {
       const tipoAlerta = termo ? "Menção" : ev!.evento;
-      if (alertaCorrespondeConfig(tipoAlerta, cfg.eventos) && eventoNoPeriodo(tipoAlerta, cfg, { data_hora: m.data_hora, created_at: nowIso() })) {
+      if (alertaCorrespondeConfig(tipoAlerta, cfg.eventos) && eventoNoPeriodo(tipoAlerta, cfg, { ...m, created_at: nowIso() })) {
         alerts.push({
           id: `alert:${m.id}`,
           tipo: tipoAlerta,
