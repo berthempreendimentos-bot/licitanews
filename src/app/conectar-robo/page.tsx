@@ -46,6 +46,10 @@ export default function ConectarRobo() {
   const ext = useExtensao();
   const admin = useAdmin();
   const userId = useUserId();
+  const [versaoBaixar, setVersaoBaixar] = useState("");
+  useEffect(() => {
+    fetch("/api/extensao/versao").then((r) => r.json()).then((j) => setVersaoBaixar(j.version || "")).catch(() => {});
+  }, []);
   const [origin, setOrigin] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   useEffect(() => setOrigin(window.location.origin), []);
@@ -82,7 +86,7 @@ export default function ConectarRobo() {
           <h2 className="font-bold text-brand">Instalar a extensão (Chrome ou Edge)</h2>
           <ol className="mt-3 space-y-3 text-sm list-decimal pl-5">
             <li>
-              <a className="btn btn-primary !inline-flex" href="/api/extensao"><Download size={14} /> Baixar PEPPACORP Monitor</a>
+              <a className="btn btn-primary !inline-flex" href="/api/extensao"><Download size={14} /> Baixar PEPPACORP Monitor{versaoBaixar ? ` · v${versaoBaixar}` : ""}</a>
               <div className="text-xs text-muted mt-1">Descompacte o arquivo. Vai aparecer a pasta <code>peppacorp-monitor</code>.</div>
             </li>
             <li>Abra <code className="rounded bg-bg px-1">chrome://extensions</code> (no Edge, <code className="rounded bg-bg px-1">edge://extensions</code>) e ligue o <b>Modo do desenvolvedor</b>.</li>

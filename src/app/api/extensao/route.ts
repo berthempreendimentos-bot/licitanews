@@ -12,10 +12,11 @@ export async function GET() {
   const entries: Record<string, Uint8Array> = {};
   for (const f of FILES) entries[`peppacorp-monitor/${f}`] = new Uint8Array(await fs.readFile(path.join(dir, f)));
   const zip = zipSync(entries, { level: 9 });
+  const version = String(JSON.parse(new TextDecoder().decode(entries["peppacorp-monitor/manifest.json"])).version ?? "").replace(/[^\w.-]/g, "");
   return new Response(Buffer.from(zip), {
     headers: {
       "Content-Type": "application/zip",
-      "Content-Disposition": 'attachment; filename="peppacorp-monitor.zip"',
+      "Content-Disposition": `attachment; filename="peppacorp-monitor${version ? `-v${version}` : ""}.zip"`,
       "Cache-Control": "no-store",
     },
   });
