@@ -9,7 +9,7 @@ import { iniciarVigia, lerConfig } from '../vigia/vigia.mjs';
 import { agruparCompras } from '../vigia/banco.mjs';
 import { criarNavegador } from '../vigia/navegador.mjs';
 import { criarPonte } from '../vigia/ponte.mjs';
-import { criarCiclo, construirFila, comprasnetUrl } from '../vigia/ciclo.mjs';
+import { criarCiclo, construirFila, comprasnetUrl, nivelDe } from '../vigia/ciclo.mjs';
 import { criarEstado } from '../vigia/estado.mjs';
 
 const falhas = [];
@@ -229,6 +229,46 @@ function extensaoFalsa(porta, comportamento = () => ({}), ua = 'Mozilla/5.0 Chro
   ciclo.atualizarCompras(c8.filter((c) => c.codigo_compra !== '3333333333'));
   confere(estado.e.verificadas['3333333333'] === guardada, 'lista do banco sem uma compra não apaga a conferência dela');
   ciclo.atualizarCompras(c8);
+  await ciclo.desligar();
+  estado.parar();
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
+
+// ===== prioridades: favoritas, nome citado e chat em movimento voltam mais vezes =====
+{
+  const agora = Date.now();
+  const cm = (cod, ult, extra = {}) => ({ codigo_compra: cod, ultima_captura: ult, ...extra });
+  const citadas = new Set(['2000000002']);
+  confere(nivelDe(cm('1000000001', iso(10 * H), { favorita: true }), citadas, agora) === 'alta', 'favorita: prioridade alta');
+  confere(nivelDe(cm('2000000002', iso(10 * H)), citadas, agora) === 'alta', 'nome da empresa citado: prioridade alta');
+  confere(nivelDe(cm('3000000003', iso(1 * H)), citadas, agora) === 'media', 'mensagem nova há pouco (chat em movimento): prioridade média');
+  confere(nivelDe(cm('4000000004', iso(11 * H)), citadas, agora) === 'baixa' && nivelDe(cm('5000000005', null), citadas, agora) === 'baixa', 'o resto: prioridade baixa');
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'monitor-pc-prio-'));
+  const estado = criarEstado(tmp);
+  let emitir = () => {};
+  const abertas = [];
+  const ponte = {
+    conectada: () => true,
+    aoEstado: (f) => { emitir = f; },
+    async abrir(url) { const c = new URL(url).searchParams.get('compra'); abertas.push(c); setTimeout(() => emitir(c, 'concluido', 0), 10); return { ok: true }; },
+    async fechar() { return { ok: true }; },
+  };
+  const ciclo = criarCiclo({ ponte, estado, tempos: { janelas: 1, abas_por_janela: 1, espaco_aberturas_ms: 5, volta_minima_ms: 5, passo_ms: 10, revisita_alta_ms: 100, revisita_ativa_ms: 100, revisita_demais_ms: 1000 } });
+  // Uma vaga só, para ver a ordem. Idades: Z (baixa) 11 h, M (citada) 10 h, F (favorita e ativa) 2 h, A (ativa) 1 h, N nunca capturada.
+  ciclo.atualizarCompras([
+    cm('4000000004', iso(11 * H)), cm('2000000002', iso(10 * H)), cm('1000000001', iso(2 * H), { favorita: true }),
+    cm('3000000003', iso(1 * H)), cm('5000000005', null),
+  ], ['2000000002']);
+  confere(estado.e.prioridade['1000000001'] === 'alta' && estado.e.prioridade['3000000003'] === 'media' && estado.e.prioridade['4000000004'] === 'baixa', 'a prioridade de cada compra aparece no estado (para a tela)');
+  ciclo.ligar();
+  confere(await ate(() => abertas.length >= 5, 5000), 'abre as 5 compras');
+  confere(abertas.slice(0, 5).join() === '5000000005,2000000002,1000000001,4000000004,3000000003',
+    `ordem: nunca capturada, depois a mais atrasada para a sua prioridade — citada, favorita, baixa, ativa (${abertas.slice(0, 5).join()})`);
+  // Depois de visitadas, as de prioridade alta/ativa voltam antes das comuns.
+  await ate(() => abertas.length >= 45, 8000);
+  const cont = (c) => abertas.filter((x) => x === c).length;
+  confere(cont('1000000001') > cont('4000000004') && cont('3000000003') > cont('4000000004'), `favoritas e ativas voltam mais vezes que as comuns (${cont('1000000001')}/${cont('3000000003')} contra ${cont('4000000004')})`);
   await ciclo.desligar();
   estado.parar();
   fs.rmSync(tmp, { recursive: true, force: true });

@@ -43,8 +43,13 @@ A extensão da pasta `extension` (v1.3.0+) é a que se conecta ao Monitor PC. De
 
 - 6 vagas: 2 janelas minimizadas × 3 abas, uma abertura a cada 4 s. Quando uma compra termina (ou é pulada), a vaga dela já abre a próxima: uma compra lenta não segura as outras.
 - Cada compra tem 1 min para o portal responder e 5 min para importar o chat; depois a página é fechada.
-- Ordem da fila: nunca capturadas, favoritas, depois da mais antiga para a mais recente; quem acabou volta para o fim. Compras cadastradas agora passam na frente.
-- Uma volta pela fila nunca dura menos de 1 min.
+- **Prioridades.** O ciclo escolhe sempre a compra mais atrasada *para a sua prioridade*:
+  - **Alta:** favoritas e compras em que o nome da empresa foi citado (alerta de "Menção" nos últimos 7 dias). Revistas a cada ~5 min.
+  - **Chat ativo:** com mensagem nova nas últimas 6 h. Revistas a cada ~8 min.
+  - **As demais:** a cada ~60 min.
+  - Compras nunca capturadas vão primeiro; compras cadastradas agora passam na frente.
+  - Esses tempos são o *alvo*. A capacidade é de ~3 a 4 compras por minuto (6 vagas); se houver mais prioritárias que isso, o ciclo divide o tempo entre os grupos na mesma proporção, sem deixar nenhum parado. Dá para ajustar no `config.json`: `revisita_alta_min`, `revisita_ativa_min`, `revisita_demais_min`, `mencao_dias`.
+- Uma mesma compra nunca é aberta de novo antes de 1 min.
 
 ## Ficar ininterrupto
 

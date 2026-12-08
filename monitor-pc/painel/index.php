@@ -21,11 +21,9 @@ header('Cache-Control: no-store');
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--txt); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
-  main { max-width: 1120px; margin: 0 auto; padding: 20px 16px 48px; }
+  main { max-width: 1040px; margin: 0 auto; padding: 20px 16px 48px; }
   header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px; }
-  h1 { font-size: 20px; margin: 0; flex: 1 1 auto; }
-  h1 small { display: block; font-size: 12px; font-weight: 400; color: var(--mut); }
-  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--mut); margin: 0 0 10px; }
+  h1 { font-size: 18px; margin: 0; flex: 1 1 auto; }
   .pill { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 999px; font-weight: 600; font-size: 13px; background: var(--cinza-bg); }
   .pill i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
   .pill.ok { background: var(--ok-bg); color: var(--ok); } .pill.ok i { animation: pulsa 1.6s infinite; }
@@ -39,68 +37,70 @@ header('Cache-Control: no-store');
   .faixa.aviso { background: var(--aviso-bg); color: var(--aviso); }
   .faixa.erro { background: var(--erro-bg); color: var(--erro); }
   .faixa.info { background: var(--info-bg); color: var(--info); }
-  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 16px; }
-  .card { background: var(--card); border: 1px solid var(--borda); border-radius: 10px; padding: 12px 14px; }
-  .card .n { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .card .r { font-size: 12px; color: var(--mut); }
+  .total { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 14px; }
+  .total .n { font-size: 44px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+  .total .t { font-size: 16px; font-weight: 600; }
+  .total .s { color: var(--mut); flex-basis: 100%; }
   section.bloco { background: var(--card); border: 1px solid var(--borda); border-radius: 10px; padding: 14px; margin-bottom: 16px; }
+  .busca { font: inherit; padding: 6px 12px; border: 1px solid var(--borda); border-radius: 8px; background: var(--card); color: var(--txt); width: 100%; max-width: 320px; margin-bottom: 10px; }
   .rolagem { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; }
   th { text-align: left; font-size: 12px; color: var(--mut); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--borda); white-space: nowrap; }
   td { padding: 8px; border-bottom: 1px solid var(--borda); vertical-align: top; }
   tr:last-child td { border-bottom: 0; }
   td.cod { font-family: Consolas, monospace; font-size: 12.5px; white-space: nowrap; }
-  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   td small { display: block; color: var(--mut); }
   .tag { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--cinza-bg); white-space: nowrap; }
   .tag.ok { background: var(--ok-bg); color: var(--ok); }
   .tag.ativo { background: var(--info-bg); color: var(--info); }
   .tag.aviso { background: var(--aviso-bg); color: var(--aviso); }
   .tag.erro { background: var(--erro-bg); color: var(--erro); }
-  #log { font: 12px/1.5 Consolas, monospace; background: var(--log-bg); border: 1px solid var(--borda); border-radius: 8px; padding: 10px; max-height: 280px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+  #log { font: 12px/1.5 Consolas, monospace; background: var(--log-bg); border: 1px solid var(--borda); border-radius: 8px; padding: 10px; max-height: 260px; overflow: auto; white-space: pre-wrap; word-break: break-word; margin-top: 8px; }
   #log .aviso { color: var(--aviso); } #log .erro { color: var(--erro); } #log .t { color: var(--mut); }
   .vazio { color: var(--mut); padding: 14px 4px; }
   footer { color: var(--mut); font-size: 12px; margin-top: 8px; }
+  footer a { color: inherit; }
+  details summary { cursor: pointer; color: var(--mut); font-size: 12px; }
 </style>
 </head>
 <body>
 <main>
   <header>
-    <h1>Monitor PC <small id="servidor">PEPPACORP — vigia do ciclo de monitoramento</small></h1>
+    <h1>Monitor PC</h1>
     <span class="pill" id="pill"><i></i><span id="pillTxt">Conectando…</span></span>
-    <a href="extensao.php" style="font:inherit;font-weight:600;border:1px solid var(--borda);background:var(--card);color:var(--txt);padding:7px 14px;border-radius:8px;text-decoration:none" title="Baixar a extensão PEPPACORP Monitor atualizada">Baixar extensão</a>
     <button id="btnAcao" class="principal" disabled>…</button>
   </header>
 
   <div id="faixas"></div>
-  <div class="faixa info">O ciclo roda aqui, no Monitor PC: ele decide qual compra atualizar e o seu Chrome só abre as páginas do Comprasnet (a extensão captura o chat). Não precisa deixar nenhuma página do PEPPACORP aberta.</div>
 
-  <div class="cards" id="cards"></div>
+  <div class="total">
+    <span class="n" id="total">—</span>
+    <span class="t">licitações monitoradas</span>
+    <span class="s" id="resumo"></span>
+  </div>
 
   <section class="bloco">
-    <h2>Compras monitoradas <input id="busca" type="search" placeholder="Filtrar por código ou descrição" style="float:right;font:inherit;padding:4px 10px;border:1px solid var(--borda);border-radius:8px;background:var(--card);color:var(--txt);min-width:230px"></h2>
+    <input id="busca" class="busca" type="search" placeholder="Filtrar por código ou descrição">
     <div class="rolagem">
       <table>
-        <thead><tr><th>Compra</th><th>Descrição</th><th>Situação</th><th class="num">Mensagens</th><th>Última mensagem nova</th><th>Última verificação</th></tr></thead>
+        <thead><tr><th>Compra</th><th>Descrição</th><th>Situação</th><th>Última verificação</th></tr></thead>
         <tbody id="corpo"></tbody>
       </table>
     </div>
-    <div class="vazio" id="vazio" hidden>Nenhuma compra para mostrar.</div>
-    <div style="margin-top:8px"><button id="btnTodas" hidden>Mostrar todas</button></div>
+    <div class="vazio" id="vazio" hidden>Nenhuma licitação para mostrar.</div>
   </section>
 
-  <section class="bloco">
-    <h2>Registro do Monitor PC</h2>
+  <details>
+    <summary>Registro do Monitor PC</summary>
     <div id="log"></div>
-  </section>
+  </details>
   <footer id="rodape"></footer>
 </main>
 
 <script>
 (function () {
   'use strict';
-  var LIMITE = 100;
-  var ultimo = null, enviando = false, mostrarTodas = false;
+  var ultimo = null, enviando = false;
 
   function el(tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
   function hora(iso) { if (!iso) return '—'; var d = new Date(iso); return isNaN(d) ? '—' : d.toLocaleTimeString('pt-BR'); }
@@ -111,32 +111,16 @@ header('Cache-Control: no-store');
   }
   function atras(iso) { if (!iso) return '—'; var s = (Date.now() - new Date(iso).getTime()) / 1000; return s < 5 ? 'agora' : 'há ' + duracao(s * 1000); }
 
-  /** O que o ciclo está fazendo com a compra agora (ou fez há pouco): [rótulo, classe] ou null. */
+  /** O que o ciclo está fazendo com a compra agora (ou fez há pouco): [rótulo, classe]. */
   var ROTULO = {
     fila: ['Na fila', ''], abrindo: ['Abrindo no Comprasnet…', 'ativo'], capturando: ['Capturando…', 'ativo'],
-    captcha: ['Resolva o captcha no Chrome', 'aviso'], concluido: ['Capturada agora', 'ok'], incompleto: ['Captura incompleta', 'aviso'],
+    captcha: ['Resolva o captcha no Chrome', 'aviso'], concluido: ['Verificada', 'ok'], incompleto: ['Captura incompleta', 'aviso'],
     encerrado: ['Encerrada no portal', ''], nao_monitorada: ['Não monitorada', ''], sem_chat: ['Sem chat no portal', ''],
     sem_acesso: ['Portal recusou o acesso', 'erro'], sem_resposta: ['Portal não respondeu', 'erro'], tempo: ['Demorou demais', 'aviso'],
     erro: ['Não abriu', 'erro'], parado: ['Parada', '']
   };
-  function vivo(s) {
-    if (!s || !ROTULO[s.estado]) return null;
-    var emAndamento = s.estado === 'fila' || s.estado === 'abrindo' || s.estado === 'capturando' || s.estado === 'captcha';
-    if (!emAndamento && (Date.now() - new Date(s.em).getTime()) > 600000) return null; // resultado antigo: vale a idade da captura
-    var r = ROTULO[s.estado].slice();
-    if (s.estado === 'concluido' && s.synced) r[0] = 'Capturada agora (+' + s.synced + ' msg)';
-    return r;
-  }
-
-  /** Rótulo da compra pela idade da última captura gravada no banco. */
-  function situacao(iso) {
-    if (!iso) return ['Nunca capturada', 'aviso'];
-    var min = (Date.now() - new Date(iso).getTime()) / 60000;
-    if (min < 10) return ['Atualizada agora', 'ok'];
-    if (min < 60) return ['Atualizada há ' + Math.round(min) + ' min', 'ok'];
-    if (min < 360) return ['Atualizada há ' + Math.round(min / 60) + ' h', ''];
-    return ['Sem captura há ' + duracao(min * 60000), 'aviso'];
-  }
+  var ORDEM = { alta: 1, media: 2, baixa: 3 };
+  function emAndamento(s) { return !!s && (s.estado === 'abrindo' || s.estado === 'capturando' || s.estado === 'captcha'); }
 
   async function api(acao, opts) {
     var r = await fetch('api.php?acao=' + acao, opts);
@@ -161,8 +145,7 @@ header('Cache-Control: no-store');
     var faixas = document.getElementById('faixas'); faixas.textContent = '';
     if (!d) { pill.className = 'pill erro'; txt.textContent = 'Painel sem conexão'; btn.disabled = true; btn.textContent = '…'; return; }
 
-    var e = d.estado || {}, nav = e.navegador || {}, res = e.resumo || {}, banco = e.banco || {}, ext = e.extensao || {}, ciclo = e.ciclo || {}, sit = e.situacao || {};
-    if (d.servidor) document.getElementById('servidor').textContent = 'Servidor: ' + d.servidor;
+    var e = d.estado || {}, nav = e.navegador || {}, banco = e.banco || {}, ext = e.extensao || {}, ciclo = e.ciclo || {}, sit = (d.online && !e.pausado) ? (e.situacao || {}) : {}, verif = e.verificadas || {}, prio = e.prioridade || {}; // com o ciclo parado, o que estava "em andamento" ficou velho
 
     var estadoTxt, cls, acao, rotuloBtn;
     if (!d.config_ok) { estadoTxt = 'Falta configurar'; cls = 'erro'; acao = null; rotuloBtn = 'Ligar vigia'; }
@@ -174,76 +157,62 @@ header('Cache-Control: no-store');
     pill.className = 'pill ' + cls; txt.textContent = estadoTxt;
     btn.textContent = rotuloBtn; btn.disabled = !acao || enviando; btn.onclick = function () { if (acao) comando(acao); };
 
-    function faixa(cls2, t2) { faixas.appendChild(el('div', 'faixa ' + cls2, t2)); }
+    // Só o que precisa de atenção vira faixa.
+    function faixa(c2, t2) { faixas.appendChild(el('div', 'faixa ' + c2, t2)); }
     if (!d.config_ok) faixa('erro', 'Falta o config.json na pasta monitor-pc (copie config.example.json) e recarregue esta página.');
     else if (!d.online) faixa('info', 'O Monitor PC não está rodando. Clique em "Ligar vigia" ou execute iniciar.cmd.');
     if (d.online && e.aviso) faixa('aviso', e.aviso);
     if (d.online && ciclo.aviso && ciclo.aviso !== e.aviso) faixa('aviso', ciclo.aviso);
-    if (d.online && e.pausado) faixa('info', 'Ciclo parado: nenhuma página do Comprasnet será aberta e o Chrome não será religado sozinho.');
     if (d.online && banco.ok === false) faixa('erro', 'Não consegui ler o Supabase: ' + banco.erro);
 
-    // Cartões
+    // Número de licitações e a linha de andamento.
     var compras = e.compras || [];
-    var ult = res.ultima_captura;
-    var verif = e.verificadas || {}, ultVerif = '', verif1h = 0, tem1h = Date.now() - 3600000;
-    Object.keys(verif).forEach(function (k) { if (verif[k] > ultVerif) ultVerif = verif[k]; if (new Date(verif[k]).getTime() >= tem1h) verif1h++; });
-    var cards = [
-      [res.compras || 0, 'compras monitoradas'],
-      [d.online ? verif1h : (res.capturadas_1h || 0), 'compras verificadas na última hora'],
-      [ultVerif ? atras(ultVerif) : '—', 'última verificação (mesmo sem mensagem nova)'],
-      [res.mensagens_1h == null ? '—' : res.mensagens_1h, 'mensagens gravadas na última hora'],
-      [res.nunca_capturadas || 0, 'nunca capturadas'],
-      [ult ? atras(ult) : '—', 'última mensagem nova'],
-      [d.online ? (nav.rodando ? 'Aberto' : 'Fechado') : '—', 'Chrome' + (nav.perfil ? ' (perfil ' + nav.perfil + ')' : '')],
-      [d.online ? (ext.conectada ? 'Conectada' : 'Desconectada') : '—', 'extensão' + (ext.conectada && ext.versao ? ' v' + ext.versao : '')],
-      [d.online && !e.pausado ? 'Volta ' + (ciclo.volta || 1) : '—', 'do ciclo' + (d.online && !e.pausado ? ' · ' + (ciclo.em_andamento || 0) + ' abertas agora · ' + (ciclo.feitas || 0) + ' de ' + (ciclo.ativas || 0) + ' feitas' : '')],
-      [d.online && e.vigia ? duracao(Date.now() - new Date(e.vigia.iniciado).getTime()) : '—', 'vigia ligado há']
-    ];
-    var c = document.getElementById('cards'); c.textContent = '';
-    cards.forEach(function (x) { var k = el('div', 'card'); k.appendChild(el('div', 'n', String(x[0]))); k.appendChild(el('div', 'r', x[1])); c.appendChild(k); });
+    document.getElementById('total').textContent = String(compras.length);
+    var ultVerif = '';
+    Object.keys(verif).forEach(function (k) { if (verif[k] > ultVerif) ultVerif = verif[k]; });
+    var partes = [];
+    if (d.online && !e.pausado) partes.push('Volta ' + (ciclo.volta || 1) + ': ' + (ciclo.feitas || 0) + ' de ' + (ciclo.ativas || compras.length) + ' verificadas');
+    if (ultVerif) partes.push('última verificação ' + atras(ultVerif));
+    document.getElementById('resumo').textContent = partes.join(' · ');
 
-    // Tabela: as capturadas mais recentemente primeiro (mostra a atividade); as nunca capturadas no fim.
+    // Lista: o que está sendo aberto agora vem primeiro; depois as verificadas mais recentemente.
     var filtro = (document.getElementById('busca').value || '').trim().toLowerCase();
     var linhas = compras.filter(function (cp) {
       return !filtro || (cp.codigo_compra + ' ' + (cp.titulo || '') + ' ' + (cp.orgao || '')).toLowerCase().indexOf(filtro) !== -1;
     }).sort(function (a, b) {
-      // O que está sendo capturado agora vem primeiro; depois as capturadas mais recentemente.
-      var fa = sit[a.codigo_compra] && (sit[a.codigo_compra].estado === 'abrindo' || sit[a.codigo_compra].estado === 'capturando' || sit[a.codigo_compra].estado === 'captcha') ? 1 : 0;
-      var fb = sit[b.codigo_compra] && (sit[b.codigo_compra].estado === 'abrindo' || sit[b.codigo_compra].estado === 'capturando' || sit[b.codigo_compra].estado === 'captcha') ? 1 : 0;
+      var fa = emAndamento(sit[a.codigo_compra]) ? 1 : 0, fb = emAndamento(sit[b.codigo_compra]) ? 1 : 0;
       if (fa !== fb) return fb - fa;
-      return (b.ultima_captura || '').localeCompare(a.ultima_captura || '');
+      var pa = ORDEM[prio[a.codigo_compra]] || 3, pb = ORDEM[prio[b.codigo_compra]] || 3;
+      if (pa !== pb) return pa - pb;
+      return (verif[b.codigo_compra] || '').localeCompare(verif[a.codigo_compra] || '');
     });
-    var total = linhas.length, visiveis = mostrarTodas ? linhas : linhas.slice(0, LIMITE);
     var corpo = document.getElementById('corpo'); corpo.textContent = '';
-    visiveis.forEach(function (cp) {
-      var tr = el('tr'), s = situacao(cp.ultima_captura), vf = verif[cp.codigo_compra];
+    linhas.forEach(function (cp) {
+      var tr = el('tr'), s = sit[cp.codigo_compra], vf = verif[cp.codigo_compra];
       tr.appendChild(el('td', 'cod', cp.codigo_compra));
       var td = el('td'); td.appendChild(document.createTextNode(cp.titulo || '—'));
       var sub = [cp.orgao, cp.uf].filter(Boolean).join(' · '); if (sub) td.appendChild(el('small', '', sub));
-      if (cp.favorita) td.appendChild(el('small', '', '★ favorita'));
+      if (prio[cp.codigo_compra] === 'alta') td.appendChild(el('small', '', '★ prioridade alta' + (cp.favorita ? ' (favorita)' : ' (nome citado)')));
+      else if (prio[cp.codigo_compra] === 'media') td.appendChild(el('small', '', '● chat ativo (mensagem recente)'));
       tr.appendChild(td);
+
       td = el('td');
-      var v = vivo(sit[cp.codigo_compra]);
-      if (v) {
-        td.appendChild(el('span', 'tag ' + v[1], v[0]));
-        var det = sit[cp.codigo_compra].detalhe; if (det) td.appendChild(el('small', '', det));
-        td.appendChild(el('small', '', s[0]));
-      } else if (vf) {
-        td.appendChild(el('span', 'tag ' + ((Date.now() - new Date(vf).getTime()) < 7200000 ? 'ok' : ''), 'Verificada ' + atras(vf)));
-        td.appendChild(el('small', '', cp.ultima_captura ? 'Sem mensagem nova desde ' + dataHora(cp.ultima_captura) : 'Sem mensagens no portal'));
-      } else {
-        td.appendChild(el('span', 'tag ' + s[1], s[0]));
-      }
-      if (cp.situacao_monitoramento) td.appendChild(el('small', '', cp.situacao_monitoramento));
+      var r = s && ROTULO[s.estado];
+      if (r && (emAndamento(s) || s.estado === 'fila')) td.appendChild(el('span', 'tag ' + r[1], r[0]));
+      else if (r && s.estado !== 'concluido') td.appendChild(el('span', 'tag ' + r[1], r[0]));
+      else if (vf) td.appendChild(el('span', 'tag ok', 'Verificada' + (s && s.estado === 'concluido' && s.synced ? ' (+' + s.synced + ' msg)' : '')));
+      else td.appendChild(el('span', 'tag', 'Ainda não verificada'));
+      if (s && s.detalhe) td.appendChild(el('small', '', s.detalhe));
+      if (cp.ultima_captura) td.appendChild(el('small', '', 'Última mensagem nova: ' + dataHora(cp.ultima_captura)));
+      else if (cp.situacao_monitoramento) td.appendChild(el('small', '', cp.situacao_monitoramento));
       tr.appendChild(td);
-      tr.appendChild(el('td', 'num', cp.mensagens ? String(cp.mensagens) : '—'));
-      tr.appendChild(el('td', '', dataHora(cp.ultima_captura)));
-      tr.appendChild(el('td', '', vf ? dataHora(vf) : 'ainda não'));
+
+      td = el('td', '', vf ? dataHora(vf) : '—');
+      if (vf) td.appendChild(el('small', '', atras(vf)));
+      tr.appendChild(td);
       corpo.appendChild(tr);
     });
-    document.getElementById('vazio').hidden = total > 0;
-    var bt = document.getElementById('btnTodas');
-    bt.hidden = mostrarTodas || total <= LIMITE; bt.textContent = 'Mostrar todas (' + total + ')';
+    document.getElementById('vazio').hidden = linhas.length > 0;
 
     // Registro (mais novo embaixo; mantém a rolagem se a pessoa está lendo o topo)
     var logEl = document.getElementById('log'), noFim = logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 30;
@@ -254,7 +223,10 @@ header('Cache-Control: no-store');
       logEl.appendChild(linha);
     });
     if (noFim) logEl.scrollTop = logEl.scrollHeight;
-    document.getElementById('rodape').textContent = 'Atualiza sozinho a cada 2 s · banco lido ' + (banco.lido_em ? atras(banco.lido_em) : 'ainda não') + ' · sinal do vigia: ' + (d.online ? atras(e.vigia && e.vigia.batimento) : (e.vigia ? 'desligado desde ' + dataHora(e.vigia.batimento) : 'nunca ligado'));
+
+    var rod = document.getElementById('rodape');
+    rod.textContent = 'Atualiza sozinho a cada 2 s · ' + (d.servidor ? 'servidor ' + d.servidor + ' · ' : '') + (ext.conectada && ext.versao ? 'extensão v' + ext.versao + ' · ' : '');
+    var a = el('a', '', 'Baixar extensão'); a.href = 'extensao.php'; rod.appendChild(a);
   }
 
   async function atualizar() {
@@ -262,7 +234,6 @@ header('Cache-Control: no-store');
     render(ultimo);
   }
   document.getElementById('busca').addEventListener('input', function () { render(ultimo); });
-  document.getElementById('btnTodas').addEventListener('click', function () { mostrarTodas = true; render(ultimo); });
   atualizar();
   setInterval(atualizar, 2000);
 })();

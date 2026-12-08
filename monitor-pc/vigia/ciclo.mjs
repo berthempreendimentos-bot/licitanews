@@ -5,15 +5,21 @@
 //   • JANELAS janelas minimizadas × ABAS_POR_JANELA abas = vagas; cada vaga que fica livre já abre a próxima compra
 //     (uma abertura a cada 4 s);
 //   • cada compra tem 1 min para o portal responder e 5 min para importar o chat;
-//   • a fila vai das nunca capturadas às mais desatualizadas; quem acabou volta para o fim da fila;
-//   • uma volta pela fila nunca dura menos de 1 min;
+//   • a próxima compra é a que está mais atrasada para a SUA prioridade: nunca capturadas primeiro; depois
+//     as de prioridade alta (favoritas e com o nome da empresa citado) e as ativas (mensagem nova há pouco)
+//     voltam bem mais vezes que as demais (ver nivelDe/TEMPOS.revisita_*);
+//   • uma mesma compra não é aberta de novo antes de 1 min;
 //   • duas recusas do portal entre as últimas compras (sessão expirada) = espera 2 min antes de abrir mais.
 
 export const TEMPOS = {
   janelas: 2,
   abas_por_janela: 3,
   espaco_aberturas_ms: 4000,
-  volta_minima_ms: 60000,
+  volta_minima_ms: 60000,        // nenhuma compra é aberta de novo antes disso
+  revisita_alta_ms: 5 * 60000,   // favoritas e com o nome da empresa citado: alvo de revisita
+  revisita_ativa_ms: 8 * 60000, // com mensagem nova há menos de ativa_ms
+  revisita_demais_ms: 60 * 60000,
+  ativa_ms: 6 * 3600000,
   tempo_limite_ms: 5 * 60000,
   tempo_resposta_ms: 60000,
   recusas_para_pausar: 2,
@@ -29,6 +35,17 @@ const CODIGO_OK = /^\d{10,}$/;
 
 export function comprasnetUrl(codigo) {
   return `https://cnetmobile.estaleiro.serpro.gov.br/comprasnet-web/public/compras/acompanhamento-compra?compra=${codigo}`;
+}
+
+/**
+ * Prioridade da compra: 'alta' (favorita ou com o nome da empresa citado), 'media' (mensagem nova há pouco,
+ * chat em movimento) ou 'baixa' (as demais).
+ */
+export function nivelDe(c, mencionadas, agora = Date.now(), ativaMs = TEMPOS.ativa_ms) {
+  if (c.favorita || (mencionadas && mencionadas.has(c.codigo_compra))) return 'alta';
+  const t = Date.parse(c.ultima_captura || '');
+  if (t && agora - t <= ativaMs) return 'media';
+  return 'baixa';
 }
 
 /** Fila inicial: nunca capturadas, depois favoritas, depois as demais da mais antiga para a mais recente. */
@@ -52,7 +69,8 @@ export function criarCiclo({ ponte, estado, tempos = {} }) {
   let compras = [];
   let ativas = new Set();
   let conhecidas = null;
-  let fila = [];
+  let mencionadas = new Set();      // compras com alerta de menção (nome da empresa citado)
+  const ultimaVisita = new Map();   // codigo → quando o ciclo terminou de abrir a compra pela última vez (ms)
   let prioridade = [];
   let aberturas = Promise.resolve();
   const emCaptura = new Map(); // codigo → promise da captura em andamento (para fechar tudo ao parar)
@@ -66,7 +84,7 @@ export function criarCiclo({ ponte, estado, tempos = {} }) {
   const s = () => estado.e.situacao;
   function marcar(codigo, sit) { estado.set({ situacao: { [codigo]: { ...sit, em: new Date().toISOString() } } }); }
   function publicar(extra = {}) {
-    estado.set({ ciclo: { ligado: !parar, volta, na_fila: prioridade.length + fila.length, em_andamento: emCaptura.size, feitas, ativas: ativas.size, ...extra } });
+    estado.set({ ciclo: { ligado: !parar, volta, em_andamento: emCaptura.size, feitas, ativas: ativas.size, ...extra } });
   }
   function aviso(texto) {
     if (texto === avisoDoCiclo) return;
@@ -85,19 +103,33 @@ export function criarCiclo({ ponte, estado, tempos = {} }) {
     });
   }
 
-  /** Recebe a lista de compras (lida do Supabase). As cadastradas agora passam na frente da fila. */
-  function atualizarCompras(lista) {
+  /** Quanto tempo a compra pode esperar entre uma visita e a próxima (a menor das prioridades que ela tem). */
+  function intervaloDe(c, agora) {
+    const alvos = [];
+    if (nivelDe(c, mencionadas, agora, T.ativa_ms) === 'alta') alvos.push(T.revisita_alta_ms);
+    if (Date.parse(c.ultima_captura || '') > agora - T.ativa_ms) alvos.push(T.revisita_ativa_ms); // chat em movimento
+    return alvos.length ? Math.min(...alvos) : T.revisita_demais_ms;
+  }
+  function publicarNiveis() {
+    const agora = Date.now();
+    const niveis = {};
+    for (const c of compras) niveis[c.codigo_compra] = nivelDe(c, mencionadas, agora, T.ativa_ms);
+    estado.e.prioridade = niveis;
+  }
+
+  /** Recebe a lista de compras (lida do Supabase) e, se vier, quais têm o nome da empresa citado. As cadastradas agora passam na frente. */
+  function atualizarCompras(lista, citadas = null) {
+    if (citadas) mencionadas = new Set(citadas);
     compras = lista.filter((c) => CODIGO_OK.test(String(c.codigo_compra)));
     ativas = new Set(compras.map((c) => c.codigo_compra));
     const antes = conhecidas;
     conhecidas = new Set(ativas);
-    if (!antes) { if (!parar) fila = construirFila(compras); }
-    else if (!parar) {
+    if (antes && !parar) {
       for (const c of compras) {
         if (antes.has(c.codigo_compra) || prioridade.includes(c.codigo_compra)) continue;
         prioridade.push(c.codigo_compra);
         marcar(c.codigo_compra, { estado: 'fila' });
-        estado.log(`Compra nova ${c.codigo_compra}: vai na frente da fila.`);
+        estado.log(`Compra nova ${c.codigo_compra}: vai na frente.`);
       }
     }
     for (const k of Object.keys(s())) if (!ativas.has(k)) delete s()[k];
@@ -105,16 +137,30 @@ export function criarCiclo({ ponte, estado, tempos = {} }) {
     // só somem as de compras que não aparecem há mais de 30 dias.
     const corte = Date.now() - 30 * 86400000;
     for (const [k, quando] of Object.entries(estado.e.verificadas)) if (!ativas.has(k) && Date.parse(quando) < corte) delete estado.e.verificadas[k];
+    publicarNiveis();
     publicar();
   }
 
+  /**
+   * A próxima compra: as recém-cadastradas primeiro; depois a mais atrasada para a sua prioridade
+   * (tempo desde a última visita ÷ intervalo desejado). Nunca visitadas/capturadas têm atraso máximo.
+   */
   function proxima() {
-    while (prioridade.length || fila.length) {
-      const codigo = (prioridade.length ? prioridade : fila).shift();
-      fila = fila.filter((c) => c !== codigo);
-      if (ativas.has(codigo)) return codigo;
+    while (prioridade.length) {
+      const codigo = prioridade.shift();
+      if (ativas.has(codigo) && !emCaptura.has(codigo)) return codigo;
     }
-    return null;
+    const agora = Date.now();
+    let melhor = null, melhorAtraso = -1;
+    for (const c of compras) {
+      const k = c.codigo_compra;
+      if (emCaptura.has(k)) continue;
+      const ult = Math.max(ultimaVisita.get(k) || 0, Date.parse(estado.e.verificadas[k] || '') || 0, Date.parse(c.ultima_captura || '') || 0);
+      if (ult && agora - ult < T.volta_minima_ms) continue;
+      const atraso = (agora - ult) / intervaloDe(c, agora);
+      if (atraso > melhorAtraso) { melhor = k; melhorAtraso = atraso; }
+    }
+    return melhor;
   }
 
   // As aberturas saem uma de cada vez (a primeira aba de cada janela é quem cria a janela).
@@ -162,7 +208,6 @@ export function criarCiclo({ ponte, estado, tempos = {} }) {
   // a vaga dela já abre a próxima, sem esperar as outras do grupo. Antes cada lote esperava a compra
   // mais lenta (ex.: 1 min por uma compra "em fase de início" que não abre o chat) com as demais vagas paradas.
   async function rodarFila() {
-    let inicioVolta = Date.now();
     let pausaAte = 0;          // até quando ninguém abre compra nova (recusas, extensão parada, volta mínima)
     let fimDaPausa = 0;        // aberturas feitas depois disso provam que o problema passou
     let semAbrir = 0;          // pedidos seguidos que a extensão não atendeu
@@ -182,7 +227,7 @@ export function criarCiclo({ ponte, estado, tempos = {} }) {
       if (sit && ['sem_acesso', 'erro', 'tempo', 'sem_resposta'].includes(est)) {
         estado.log(`Compra ${codigo}: ${est}${sit.detalhe ? ' — ' + sit.detalhe : ''}.`, 'aviso');
       }
-      if (ativas.has(codigo)) fila.push(codigo); // quem acabou vai para o fim da fila
+      ultimaVisita.set(codigo, Date.now());
       feitas++;
 
       // Extensão que não abre nada, vez após vez = ela parou de responder.
@@ -206,13 +251,10 @@ export function criarCiclo({ ponte, estado, tempos = {} }) {
         aviso('');
       }
 
-      // Uma volta pela fila nunca dura menos que a volta mínima.
+      // Uma "volta" é o mesmo número de visitas que há compras (as prioritárias entram mais de uma vez).
       if (ativas.size > 0 && feitas >= ativas.size) {
         volta++;
         feitas = 0;
-        const duracao = Date.now() - inicioVolta;
-        if (duracao < T.volta_minima_ms) pausar(T.volta_minima_ms - duracao);
-        inicioVolta = Math.max(Date.now(), pausaAte);
       }
       publicar();
     }
@@ -228,14 +270,14 @@ export function criarCiclo({ ponte, estado, tempos = {} }) {
             continue;
           }
           if (Date.now() < pausaAte) { await esperarPausa(); continue; }
-          if (!prioridade.length && !fila.length) {
+          if (!ativas.size) {
             publicar({ aguardando: 'compras' });
-            await esperar(2000, () => prioridade.length > 0 || fila.length > 0);
+            await esperar(2000, () => ativas.size > 0);
             continue;
           }
           if (avisoDoCiclo.startsWith('Aguardando a extensão')) aviso('');
           const codigo = proxima();
-          if (!codigo) { await esperar(1000); continue; }
+          if (!codigo) { await esperar(1000); continue; } // todas visitadas há menos de 1 min ou em andamento
 
           const abriuEm = Date.now();
           publicar({ aguardando: '' });
@@ -272,8 +314,7 @@ export function criarCiclo({ ponte, estado, tempos = {} }) {
     if (!parar) return;
     parar = false;
     volta = 1; feitas = 0; prioridade = []; avisoDoCiclo = '';
-    fila = construirFila(compras);
-    for (const c of fila) marcar(c, { estado: 'fila' });
+    for (const c of compras) marcar(c.codigo_compra, { estado: 'fila' });
     estado.log('Ciclo ligado.');
     publicar({ aguardando: '', aviso: '' });
     rodandoLaco = laco().finally(() => { publicar({ aguardando: '' }); });

@@ -5,5 +5,9 @@
   "perfil": "Default",
   "manter_acordado": true,
   "porta_extensao": 8787,
-  "alerta_sem_captura_min": 45
+  "alerta_sem_captura_min": 45,
+  "revisita_alta_min": 5,
+  "revisita_ativa_min": 8,
+  "revisita_demais_min": 60,
+  "mencao_dias": 7
 }

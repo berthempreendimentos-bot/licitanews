@@ -27,10 +27,11 @@ export function criarEstado(dir, inicial = {}) {
     navegador: { nome: 'chrome', perfil: 'Default', rodando: false, aberturas: 0, ultima_abertura: null },
     // Extensão PEPPACORP Monitor conectada à ponte local (é ela que abre e captura as páginas do portal).
     extensao: { conectada: false, versao: '', desde: null, porta: 0 },
-    // O ciclo (rodando aqui): volta atual, quantas compras feitas e abertas agora, quantas compras na fila, o que está esperando.
-    ciclo: { ligado: false, volta: 1, feitas: 0, em_andamento: 0, na_fila: 0, ativas: 0, aguardando: '', aviso: '' },
+    // O ciclo (rodando aqui): volta atual, quantas compras feitas e abertas agora, o que está esperando.
+    ciclo: { ligado: false, volta: 1, feitas: 0, em_andamento: 0, ativas: 0, aguardando: '', aviso: '' },
     // codigo_compra → quando o ciclo conferiu a compra no portal pela última vez (mesmo sem mensagem nova). Sobrevive a reinícios.
     verificadas,
+    prioridade: {}, // codigo_compra → 'alta' (favorita / nome citado) | 'media' (chat em movimento) | 'baixa'
     situacao: {}, // codigo_compra → { estado, synced, detalhe, em }: o que o ciclo está fazendo com cada compra
     pausado: false,
     resumo: { compras: 0, nunca_capturadas: 0, favoritas: 0, capturadas_1h: 0, mensagens_1h: null, ultima_captura: null },

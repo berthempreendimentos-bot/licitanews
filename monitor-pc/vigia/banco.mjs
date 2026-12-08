@@ -95,5 +95,22 @@ export function criarBanco(cfg) {
     return total && total !== '*' ? Number(total) : null;
   }
 
-  return { compras, mensagensDesde };
+  /** Códigos das compras que tiveram o nome da empresa citado (alertas "Menção") desde `desdeIso`. */
+  async function mencionadas(desdeIso) {
+    const { url, cab } = conexao();
+    const cod = new Set();
+    for (let de = 0; ; de += 1000) {
+      const r = await fetch(`${url}/rest/v1/records?select=ref:data-%3E%3Eref&collection=eq.alerts&data-%3E%3Etipo=eq.Men%C3%A7%C3%A3o&created_at=gte.${encodeURIComponent(desdeIso)}&order=id.asc`, {
+        headers: { ...cab, 'Range-Unit': 'items', Range: `${de}-${de + 999}` },
+        signal: AbortSignal.timeout(30000),
+      });
+      if (!r.ok) throw new Error(`Supabase respondeu HTTP ${r.status}`);
+      const parte = await r.json();
+      for (const x of parte) if (x && /^\d{10,}$/.test(String(x.ref))) cod.add(String(x.ref));
+      if (parte.length < 1000) break;
+    }
+    return cod;
+  }
+
+  return { compras, mensagensDesde, mencionadas };
 }

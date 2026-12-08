@@ -2,7 +2,7 @@
 // Este programa decide quais compras atualizar e quando (ciclo.mjs). O Chrome do usuário, com a extensão
 // PEPPACORP Monitor, só abre as páginas do Comprasnet e captura o chat (sem automação: o portal enxerga
 // o mesmo navegador de sempre). A extensão se conecta aqui por uma ponte local (ponte.mjs). Este programa:
-//   • roda o ciclo (fila, lotes, tempos) e comanda a extensão: abrir compra, fechar compra;
+//   • roda o ciclo (prioridades, vagas, tempos) e comanda a extensão: abrir compra, fechar compra;
 //   • liga o Chrome (minimizado, em branco) se ele não estiver aberto, para a extensão ter onde rodar;
 //   • impede o Windows de suspender;
 //   • lê o Supabase e alimenta a tela de acompanhamento (painel PHP).
@@ -29,6 +29,11 @@ const PADRAO = {
   porta_extensao: 8787,
   manter_acordado: true,
   alerta_sem_captura_min: 45,
+  // De quanto em quanto tempo o ciclo quer rever cada tipo de compra (minutos).
+  revisita_alta_min: 5,    // favoritas e com o nome da empresa citado
+  revisita_ativa_min: 8,   // com mensagem nova nas últimas 6 h
+  revisita_demais_min: 60,
+  mencao_dias: 7,          // quantos dias uma citação do nome da empresa mantém a compra como prioridade
   leitura_s: 20,
   pasta_estado: 'estado',
 };
@@ -66,7 +71,15 @@ export async function iniciarVigia(cfg, opcoes = {}) {
       ? `a porta ${cfg.porta_extensao} já está em uso (outro Monitor PC rodando?). Troque "porta_extensao" no config.json (e a mesma porta na extensão) ou feche o outro programa.`
       : `não consegui abrir a porta ${cfg.porta_extensao}: ${e && e.message}`);
   }
-  const ciclo = criarCiclo({ ponte, estado, tempos: opcoes.tempos });
+  const minutos = (v, padrao) => (Number(v) > 0 ? Number(v) : padrao) * 60000;
+  const ciclo = criarCiclo({
+    ponte, estado,
+    tempos: {
+      revisita_alta_ms: minutos(cfg.revisita_alta_min, 5), revisita_ativa_ms: minutos(cfg.revisita_ativa_min, 8),
+      revisita_demais_ms: minutos(cfg.revisita_demais_min, 60), ...opcoes.tempos,
+    },
+  });
+  let citadas = null, ultimaCitadas = 0;
   estado.set({ navegador: { nome: nav.nome, perfil: nav.perfil }, extensao: { porta: cfg.porta_extensao } });
 
   let sair = false;
@@ -112,7 +125,12 @@ export async function iniciarVigia(cfg, opcoes = {}) {
           ultima_captura: capturas.length ? capturas[capturas.length - 1] : null,
         },
       });
-      ciclo.atualizarCompras(compras);
+      // Quem teve o nome da empresa citado: relido de vez em quando (se falhar, vale a última leitura).
+      if (Date.now() - ultimaCitadas > 300000 && typeof banco.mencionadas === 'function') {
+        ultimaCitadas = Date.now();
+        try { citadas = await banco.mencionadas(new Date(Date.now() - (Number(cfg.mencao_dias) > 0 ? Number(cfg.mencao_dias) : 7) * 86400000).toISOString()); } catch { /* segue com a última leitura */ }
+      }
+      ciclo.atualizarCompras(compras, citadas);
     } catch (e) {
       estado.set({ banco: { ok: false, erro: String(e.message || e).split('\n')[0] } });
     }
