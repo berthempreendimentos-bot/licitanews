@@ -1,7 +1,7 @@
 "use client";
 
 import { db } from "./store";
-import { alertaCorrespondeConfig, alertasDaEmpresa, classifyMessage, disparosPara, enriquecer, eventoNoPeriodo, findMention, horaDaMensagemMs, recente, watchTerms } from "./monitor";
+import { alertaCorrespondeConfig, alertasDaEmpresa, classifyMessage, disparosPara, enriquecer, eventoNoPeriodo, findMention, horaDaMensagemMs, recente, resolverIds, watchTerms } from "./monitor";
 import { nowIso } from "./format";
 import type { Alert, ChatMessage, Disparo, Empresa, Pregao } from "./types";
 
@@ -11,9 +11,12 @@ import type { Alert, ChatMessage, Disparo, Empresa, Pregao } from "./types";
  * Usado pela ponte da extensão (modo demonstração) e na busca retroativa de palavras-chave.
  * Mensagens já salvas que voltam com mais dados (remetente/item) são completadas, sem novo alerta.
  */
-export function ingestLocal(pregao: Pregao, msgs: Omit<ChatMessage, "evento">[], empresa: Empresa) {
+export function ingestLocal(pregao: Pregao, mensagens: Omit<ChatMessage, "evento">[], empresa: Empresa) {
   const known = new Map(db.get("chat_messages").map((m) => [m.id, m]));
-  const fresh = msgs.filter((m) => !known.has(m.id));
+  // Mensagens diferentes com a mesma chave (cartões do chat sem identificador) ganham ids próprios.
+  const resolvidas = resolverIds(mensagens, known);
+  const msgs = resolvidas.map((r) => (r.id === r.m.id ? r.m : { ...r.m, id: r.id }));
+  const fresh = resolvidas.filter((r) => !r.conhecida && !r.repetida).map((r) => (r.id === r.m.id ? r.m : { ...r.m, id: r.id }));
   const completadas = msgs
     .map((m) => (known.has(m.id) ? enriquecer(known.get(m.id)!, m) : null))
     .filter((m): m is ChatMessage => !!m);
@@ -50,6 +53,7 @@ export function ingestLocal(pregao: Pregao, msgs: Omit<ChatMessage, "evento">[],
   }
   db.upsertMany("chat_messages", chats);
   db.upsertMany("alerts", alerts);
+  if (found.length) favoritarMencionadas([pregao.codigo_compra]);
   const latest = db.get("pregoes").find((p) => p.id === pregao.id) ?? pregao;
   // Sinal de vida da extensão sem mensagens novas: só marca como "Capturando".
   if (fresh.length || latest.status !== "Capturando") {
@@ -63,20 +67,36 @@ export function ingestLocal(pregao: Pregao, msgs: Omit<ChatMessage, "evento">[],
 }
 
 /**
+ * Marca como favoritas (automaticamente) as compras citadas. Quem já é favorita não muda.
+ * Devolve quantas compras passaram a ser favoritas.
+ */
+export function favoritarMencionadas(codigos: Iterable<string>): number {
+  const alvo = new Set(codigos);
+  const novas = db.get("pregoes")
+    .filter((p) => alvo.has(p.codigo_compra) && !p.favorita)
+    .map((p) => ({ ...p, favorita: true, favorita_auto: true }));
+  db.upsertMany("pregoes", novas);
+  return novas.length;
+}
+
+/**
  * Inclui as mensagens anteriores: cria na lista os alertas do evento escolhido a partir das mensagens que o banco já tem.
  * Não mexe nos alertas que já existem (nem no "lido"). Devolve quantos alertas novos foram criados.
+ * `aceita` (opcional) limita quais mensagens entram (ex.: só as do período escolhido para o evento).
  */
-export function incluirAnteriores(evento: string, empresa: Empresa): number {
+export function incluirAnteriores(evento: string, empresa: Empresa, aceita?: (m: ChatMessage) => boolean): number {
   const termos = watchTerms(empresa);
   const jaTem = new Set(db.get("alerts").map((a) => a.id));
   const novos: Alert[] = [];
   for (const m of db.get("chat_messages")) {
     const id = `alert:${m.id}`;
-    if (jaTem.has(id)) continue;
+    // A busca retroativa de palavra-chave grava `alert:<mensagem>:<termo>`: também conta como já avisada.
+    if (jaTem.has(id) || termos.some((t) => jaTem.has(`${id}:${t.toLowerCase()}`))) continue;
     const termo = findMention(m.texto, termos);
     const ev = classifyMessage(m.texto);
     const tipo = termo ? "Menção" : ev?.evento;
     if (!tipo || tipo !== evento) continue;
+    if (aceita && !aceita(m)) continue;
     novos.push({
       id,
       tipo,
@@ -114,5 +134,6 @@ export function retroSearch(term: string) {
     });
   }
   db.upsertMany("alerts", alerts);
+  favoritarMencionadas(alerts.map((a) => a.ref ?? ""));
   return alerts.length;
 }

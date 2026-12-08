@@ -240,6 +240,53 @@ export function findMention(texto: string, terms: string[]): string | null {
   return null;
 }
 
+/** Texto sem acentos, espaços e pontuação: serve para saber se duas capturas são a mesma mensagem. */
+export function textoComparavel(s: string): string {
+  return norm(s || "").replace(/[^a-z0-9]+/g, "");
+}
+
+/** Mesma mensagem? Igual, ou uma é o começo da outra (texto cortado em "…"). */
+export function mesmaMensagem(a: string, b: string): boolean {
+  const x = textoComparavel(a), y = textoComparavel(b);
+  if (x === y) return true;
+  const [curto, longo] = x.length <= y.length ? [x, y] : [y, x];
+  return curto.length >= 40 && longo.startsWith(curto);
+}
+
+/** Impressão curta do texto (para diferenciar mensagens que ganharam a mesma chave). */
+export function hashTexto(s: string): string {
+  let h = 5381;
+  for (const c of textoComparavel(s)) h = ((h << 5) + h + c.charCodeAt(0)) >>> 0;
+  return h.toString(36);
+}
+
+/**
+ * Chaves iguais para mensagens diferentes: o cartão do chat não traz um identificador, então a
+ * chave vem de "data + item + 15 primeiras letras" — e "Grupo 5 O item G5 teve a convocação…"
+ * de duas empresas no mesmo dia dá a MESMA chave. Sem tratar isso, só uma das duas era salva.
+ *
+ * Para cada mensagem devolve o id final: o próprio id quando está livre ou já guarda esse mesmo
+ * texto, senão `id~hash-do-texto`. `conhecida` = já estava salva; `repetida` = o mesmo texto
+ * apareceu antes neste lote.
+ */
+export function resolverIds<T extends { id: string; texto: string }>(
+  msgs: T[],
+  conhecidas: Map<string, { texto: string }>,
+): { m: T; id: string; conhecida: boolean; repetida: boolean }[] {
+  const doLote = new Map<string, string>();
+  return msgs.map((m) => {
+    for (const id of [m.id, `${m.id}~${hashTexto(m.texto)}`]) {
+      const salva = conhecidas.get(id);
+      const naFila = doLote.get(id);
+      const texto = salva?.texto ?? naFila;
+      if (texto === undefined) { doLote.set(id, m.texto); return { m, id, conhecida: false, repetida: false }; }
+      if (mesmaMensagem(texto, m.texto)) return { m, id, conhecida: !!salva, repetida: !salva };
+    }
+    // Colisão do próprio hash (praticamente impossível): trata como já vista, sem sobrescrever nada.
+    return { m, id: m.id, conhecida: true, repetida: false };
+  });
+}
+
 type Raw = Record<string, unknown>;
 const isObj = (v: unknown): v is Raw => !!v && typeof v === "object" && !Array.isArray(v);
 

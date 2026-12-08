@@ -26,7 +26,7 @@ export function agruparCompras(linhas) {
       c = {
         codigo_compra: p.codigo_compra, titulo: p.titulo, orgao: p.orgao, uf: p.uf, status: p.status,
         ultima_captura: p.ultima_captura || null, situacao_monitoramento: p.situacao_monitoramento || null,
-        mensagens: Number(p.mensagens) || 0, favorita: !!p.favorita, donos: new Set(),
+        mensagens: Number(p.mensagens) || 0, favorita: !!p.favorita, favorita_manual: !!p.favorita && !p.favorita_auto, donos: new Set(),
       };
       por.set(p.codigo_compra, c);
     } else {
@@ -36,6 +36,7 @@ export function agruparCompras(linhas) {
       }
       c.mensagens = Math.max(c.mensagens, Number(p.mensagens) || 0);
       if (p.favorita) c.favorita = true;
+      if (p.favorita && !p.favorita_auto) c.favorita_manual = true;
     }
     c.donos.add(r.user_id);
   }

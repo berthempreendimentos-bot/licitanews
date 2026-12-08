@@ -65,6 +65,8 @@ export type Pregao = {
   objeto?: string;
   /** Marcada como favorita — tem prioridade na fila de monitoramento. */
   favorita?: boolean;
+  /** A favorita foi marcada automaticamente (menção a palavra-chave), não pelo usuário. O Monitor PC só dá prioridade máxima às que o usuário marcou. */
+  favorita_auto?: boolean;
 };
 
 export type ChatMessage = {
@@ -162,6 +164,8 @@ export type Empresa = {
   ia?: ConfigIA;
   /** Alertas de validade de documento que o usuário apagou: não são recriados (um id por documento + validade). */
   alertas_docs_dispensados?: string[];
+  /** As compras que já tinham menção às palavras-chave foram marcadas como favoritas (feito uma vez por conta). */
+  favoritas_mencao_aplicado?: boolean;
   created_at: string;
 };
 

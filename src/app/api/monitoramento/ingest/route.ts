@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { serviceClient } from "@/lib/supabase";
 import { ehAdmin } from "@/lib/adminServidor";
-import { alertaCorrespondeConfig, alertasDaEmpresa, classifyMessage, disparosPara, enriquecer, eventoNoPeriodo, findMention, normalizeRawMessage, recente, suspensaoConfirmada, watchTerms } from "@/lib/monitor";
+import { alertaCorrespondeConfig, alertasDaEmpresa, classifyMessage, disparosPara, enriquecer, eventoNoPeriodo, findMention, hashTexto, mesmaMensagem, normalizeRawMessage, recente, resolverIds, suspensaoConfirmada, watchTerms } from "@/lib/monitor";
 import type { Alert, AlertasChat, ChatMessage, Disparo, Empresa, Pregao } from "@/lib/types";
 
 type Linha = { user_id: string; collection: string; id: string; data: unknown };
@@ -130,20 +130,27 @@ export async function POST(req: Request) {
   return NextResponse.json({ ok: true, ...resposta, mensagens });
 }
 
-/** Mantém uma só versão de cada mensagem (a mais completa) quando o lote repete a mesma chave. */
+/**
+ * Mantém uma só versão de cada mensagem (a mais completa) quando o lote repete a mesma chave E o mesmo texto.
+ * Mensagens diferentes que ganharam a mesma chave (cartões do chat sem identificador) continuam as duas:
+ * quem separa os ids é `resolverIds`.
+ */
 function dedupeMensagens(msgs: Omit<ChatMessage, "evento">[]): Omit<ChatMessage, "evento">[] {
-  const porId = new Map<string, Omit<ChatMessage, "evento">>();
+  const porId = new Map<string, Omit<ChatMessage, "evento">[]>();
   for (const m of msgs) {
-    const ant = porId.get(m.id);
-    if (!ant) { porId.set(m.id, m); continue; }
+    const grupo = porId.get(m.id) ?? [];
+    porId.set(m.id, grupo);
+    const i = grupo.findIndex((a) => mesmaMensagem(a.texto, m.texto));
+    if (i < 0) { grupo.push(m); continue; }
+    const ant = grupo[i];
     // Vence a que tem mais texto e mais dados de origem.
     const melhor =
       (m.texto?.length ?? 0) > (ant.texto?.length ?? 0) ||
       (!!m.raw && !ant.raw) ||
       (m.item != null && ant.item == null);
-    if (melhor) porId.set(m.id, m);
+    if (melhor) grupo[i] = m;
   }
-  return [...porId.values()];
+  return [...porId.values()].flat();
 }
 
 /**
@@ -173,15 +180,18 @@ async function processar(
   empresa: { cnpj: string; razao_social: string; palavras_chave: string[]; alertas_chat?: AlertasChat },
   pregao: Pregao,
   codigo: string,
-  msgs: Omit<ChatMessage, "evento">[],
+  allMsgs: Omit<ChatMessage, "evento">[],
   now: string,
 ) {
-  const ids = msgs.map((m) => m.id);
+  // Cada mensagem pode estar salva com o id da captura ou com `id~hash` (quando a chave colidiu).
+  const ids = [...new Set(allMsgs.flatMap((m) => [m.id, `${m.id}~${hashTexto(m.texto)}`]))];
   const { data: existing } = ids.length
     ? await sb.from("records").select("id, data").eq("user_id", userId).eq("collection", "chat_messages").in("id", ids)
     : { data: [] as { id: string; data: unknown }[] };
   const known = new Map((existing ?? []).map((r) => [r.id as string, r.data as ChatMessage]));
-  const fresh = msgs.filter((m) => !known.has(m.id));
+  const resolvidas = resolverIds(allMsgs, known);
+  const msgs = resolvidas.map((r) => (r.id === r.m.id ? r.m : { ...r.m, id: r.id }));
+  const fresh = resolvidas.filter((r) => !r.conhecida && !r.repetida).map((r) => (r.id === r.m.id ? r.m : { ...r.m, id: r.id }));
 
   const terms = watchTerms(empresa);
   const mentions: Mencao[] = [];
@@ -257,6 +267,7 @@ async function processar(
     const updatedPregao: Pregao = {
       ...pregao,
       favorita,
+      favorita_auto: temMencaoNova && !pregao.favorita ? true : pregao.favorita_auto,
       status: "Capturando",
       mensagens: (pregao.mensagens || 0) + fresh.length,
       ultima_captura: msgs.length ? now : pregao.ultima_captura,

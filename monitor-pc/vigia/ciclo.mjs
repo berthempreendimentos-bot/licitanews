@@ -38,11 +38,12 @@ export function comprasnetUrl(codigo) {
 }
 
 /**
- * Prioridade da compra: 'alta' (favorita ou com o nome da empresa citado), 'media' (mensagem nova há pouco,
+ * Prioridade da compra: 'alta' (favorita marcada pelo usuário ou com o nome da empresa citado recentemente), 'media' (mensagem nova há pouco,
  * chat em movimento) ou 'baixa' (as demais).
  */
 export function nivelDe(c, mencionadas, agora = Date.now(), ativaMs = TEMPOS.ativa_ms) {
-  if (c.favorita || (mencionadas && mencionadas.has(c.codigo_compra))) return 'alta';
+  // A favorita automática (por menção antiga) não conta: senão quase tudo viraria prioridade alta.
+  if ((c.favorita_manual ?? c.favorita) || (mencionadas && mencionadas.has(c.codigo_compra))) return 'alta';
   const t = Date.parse(c.ultima_captura || '');
   if (t && agora - t <= ativaMs) return 'media';
   return 'baixa';

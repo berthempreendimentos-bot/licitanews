@@ -13,6 +13,8 @@ import type { CollectionName, Collections, Disparo, Empresa } from "./types";
 type Rec = { id: string };
 const cache = new Map<CollectionName, Rec[]>();
 const loaded = new Set<CollectionName>();
+/** Coleções lidas até a última página (loaded já vale na primeira página, para a tela aparecer logo). */
+const completas = new Set<CollectionName>();
 const listeners = new Map<CollectionName, Set<() => void>>();
 const EMPTY: Rec[] = [];
 const LS_PREFIX = "peppacorp:";
@@ -69,6 +71,7 @@ async function load(name: CollectionName) {
   loaded.add(name);
   if (!supabase) {
     cache.set(name, readLocal(name));
+    completas.add(name);
     emit(name);
     return;
   }
@@ -92,7 +95,11 @@ async function load(name: CollectionName) {
     // Atualiza o cache progressivamente para a interface mostrar dados na hora
     cache.set(name, [...todos]);
     emit(name);
-    if (!data || data.length < PAGINA) break;
+    if (!data || data.length < PAGINA) {
+      completas.add(name);
+      emit(name);
+      break;
+    }
   }
 }
 
@@ -219,6 +226,7 @@ export const db = {
   /** Recarrega tudo (após login/logout). */
   reset() {
     loaded.clear();
+    completas.clear();
     // Não limpa o cache bruscamente para a tela não piscar vazia enquanto recarrega
     listeners.forEach((_, name) => {
       void load(name);
@@ -243,7 +251,7 @@ export function useCollection<N extends CollectionName>(name: N) {
   useEffect(() => {
     void load(name);
   }, [name]);
-  return { items, ready: loaded.has(name) && cache.has(name) };
+  return { items, ready: loaded.has(name) && cache.has(name), complete: completas.has(name) };
 }
 
 const EMPRESA_ID = "principal";

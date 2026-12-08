@@ -218,9 +218,22 @@
     }
     return top;
   }
+  // Impressão curta do texto inteiro (só letras e números).
+  function hashTexto(t) {
+    var s = String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+    var h = 5381;
+    for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
+    return h.toString(36);
+  }
   function keyOf(m) {
     var k = m.chaveMensagemNaOrigem != null ? m.chaveMensagemNaOrigem : (m.id != null ? m.id : m.codigo);
-    return k == null ? null : String(k);
+    if (k == null) return null;
+    k = String(k);
+    // A chave dos cartões lidos da tela (data + item + 15 letras) se repete em mensagens diferentes
+    // ("Grupo 5 O item G5 teve a convocação…" de duas empresas): o texto inteiro desempata.
+    // Só vale para controle local; o servidor separa os ids pelo texto.
+    if (k.indexOf('chat_') === 0) k += '|' + hashTexto(m.texto || m.mensagem);
+    return k;
   }
 
   window.addEventListener('message', function (ev) {
@@ -581,8 +594,9 @@
       if (textoMsg.length < 3) continue;
 
       var chave = 'chat_' + dataHoraIso.replace(/\D/g, '') + '_' + (item || '0') + '_' + textoMsg.slice(0, 15).replace(/\W/g, '');
-      if (vistos[chave]) continue;
-      vistos[chave] = true;
+      var chaveVista = chave + '|' + hashTexto(textoMsg);
+      if (vistos[chaveVista]) continue;
+      vistos[chaveVista] = true;
 
       encontradas.push({
         chaveMensagemNaOrigem: chave,
