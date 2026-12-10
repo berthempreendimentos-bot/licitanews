@@ -245,7 +245,15 @@ async function processar(
 
   // Situação da compra: suspensa é só um aviso — a compra continua sendo monitorada.
   const suspensao = fresh.find((m) => suspensaoConfirmada(m.texto));
-  if (suspensao) {
+  // O aviso de suspensão só vira alerta se o usuário marcou "Suspensão" na configuração do alarme
+  // (a situação da compra acima é atualizada de qualquer jeito). Se a mesma mensagem já gerou o alerta
+  // de evento "SUSPENSÃO", não cria um segundo.
+  if (
+    suspensao &&
+    alertaCorrespondeConfig("SUSPENSÃO", cfg.eventos) &&
+    eventoNoPeriodo("SUSPENSÃO", cfg, { ...suspensao, created_at: now }) &&
+    classifyMessage(suspensao.texto)?.evento !== "SUSPENSÃO"
+  ) {
     const alert: Alert = {
       id: `alert:suspensao:${codigo}:${userId}`,
       tipo: "SUSPENSÃO",

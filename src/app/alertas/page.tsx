@@ -7,7 +7,7 @@ import { Empty, PageHeader } from "@/components/ui";
 import { corEvento, EventoTag } from "@/components/EventoTag";
 import { TextoComDestaque } from "@/components/TextoComDestaque";
 import { db, useCollection, useEmpresa } from "@/lib/store";
-import { comprasnetUrl } from "@/lib/monitor";
+import { alertasDaEmpresa, alertaVisivel, comprasnetUrl } from "@/lib/monitor";
 import { dataBR } from "@/lib/format";
 import { useHoraDasMensagens } from "@/lib/useHoraDasMensagens";
 import type { Alert } from "@/lib/types";
@@ -28,8 +28,11 @@ function extrairMencao(a: Alert): string | null {
 const ehAlertaDocumento = (id: string) => id.startsWith("alert:doc:");
 
 export default function Alertas() {
-  const { items } = useCollection("alerts");
+  const { items: todos } = useCollection("alerts");
   const { empresa, save } = useEmpresa();
+  // Só mostra os tipos que o usuário escolheu na configuração do alarme (ex.: sem "Suspensão" marcada, não aparece).
+  const eventosEscolhidos = alertasDaEmpresa(empresa).eventos;
+  const items = useMemo(() => todos.filter((a) => alertaVisivel(a.tipo, eventosEscolhidos)), [todos, eventosEscolhidos]);
 
   /** Apaga o alerta. Os de documento ficam anotados na empresa para o gerador não recriá-los. */
   function excluir(a: Alert) {

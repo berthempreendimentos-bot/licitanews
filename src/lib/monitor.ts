@@ -98,6 +98,15 @@ export function alertaCorrespondeConfig(tipo: string, eventos: string[]): boolea
 }
 
 /**
+ * O alerta deve aparecer na lista? Os de chat (Menção, Suspensão, Prazo…) só aparecem se o usuário
+ * marcou esse evento na configuração do alarme; os demais (ex.: documento vencendo) sempre aparecem.
+ */
+export function alertaVisivel(tipo: string, eventos: string[]): boolean {
+  const ehEventoDeChat = tipo === "Pregoeiro" || EVENTOS_ALERTA.includes(tipo);
+  return ehEventoDeChat ? alertaCorrespondeConfig(tipo, eventos) : true;
+}
+
+/**
  * O alerta deste tipo vale para esta mensagem? Cada evento escolhido pode valer só "de hoje em diante"
  * (config.eventos_desde[evento] = data) ou incluir as mensagens anteriores (sem data / "tudo").
  */
