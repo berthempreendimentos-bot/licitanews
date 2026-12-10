@@ -4,6 +4,8 @@
   "navegador": "chrome",
   "perfil": "Default",
   "manter_acordado": true,
+  "abrir_painel": true,
+  "painel_porta": 8080,
   "porta_extensao": 8787,
   "alerta_sem_captura_min": 45,
   "revisita_alta_min": 5,

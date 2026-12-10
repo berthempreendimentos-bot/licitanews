@@ -28,6 +28,8 @@ const PADRAO = {
   perfil: 'Default',
   porta_extensao: 8787,
   manter_acordado: true,
+  abrir_painel: true,      // abre a tela do painel (Edge) ao iniciar; em servidor pode ser false
+  painel_porta: 8080,
   alerta_sem_captura_min: 45,
   // De quanto em quanto tempo o ciclo quer rever cada tipo de compra (minutos).
   revisita_alta_min: 5,    // favoritas e com o nome da empresa citado
@@ -47,9 +49,15 @@ export function lerConfig(arquivo = path.join(raiz, 'config.json')) {
   }
   const cfg = { ...PADRAO, ...u };
   for (const k of ['pasta_estado', 'supabase_env']) if (cfg[k] && !path.isAbsolute(cfg[k])) cfg[k] = path.join(raiz, cfg[k]);
-  if (!fs.existsSync(cfg.supabase_env)) throw new Error(`config.json: "supabase_env" aponta para um arquivo que não existe (${cfg.supabase_env}).`);
+  if (!fs.existsSync(cfg.supabase_env)) {
+    // Em outro computador a pasta monitor-pc costuma ir sozinha (sem o projeto em volta): aceita um
+    // .env.local dentro dela, só com NEXT_PUBLIC_SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY.
+    const dentro = path.join(raiz, '.env.local');
+    if (fs.existsSync(dentro)) cfg.supabase_env = dentro;
+    else throw new Error(`não achei o arquivo com as chaves do Supabase (${cfg.supabase_env}). Crie o arquivo ${dentro} com duas linhas: NEXT_PUBLIC_SUPABASE_URL=... e SUPABASE_SERVICE_ROLE_KEY=... (as mesmas do .env.local do projeto).`);
+  }
   const porta = Number(cfg.porta_extensao);
-  if (!Number.isInteger(porta) || porta < 1024 || porta > 65535 || porta === 8080) throw new Error('config.json: "porta_extensao" deve ser um número entre 1024 e 65535 (não 8080, que é da tela).');
+  if (!Number.isInteger(porta) || porta < 1024 || porta > 65535 || porta === Number(cfg.painel_porta)) throw new Error(`config.json: "porta_extensao" deve ser um número entre 1024 e 65535 (não ${cfg.painel_porta}, que é da tela).`);
   cfg.porta_extensao = porta;
   return cfg;
 }

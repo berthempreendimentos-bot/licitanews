@@ -1,0 +1,35 @@
+PEPPACORP MONITOR PC - INSTALADOR
+=================================
+
+COMO INSTALAR (no computador/servidor novo)
+  1. Extraia o ZIP inteiro (botao direito > Extrair tudo). Nao rode de dentro do ZIP.
+  2. Clique duas vezes em INSTALAR.cmd e siga as telas. Nao precisa ser administrador.
+  3. Na parte da extensao, o instalador abre o Chrome: ligue "Modo do desenvolvedor", clique em
+     "Carregar sem compactacao" e cole o caminho (ja esta copiado). Depois, na pagina do PEPPACORP,
+     clique em "Conectar extensao". Entre tambem no Comprasnet (gov.br) nesse Chrome, uma vez.
+  4. Use o atalho "PEPPACORP Monitor PC" da Area de Trabalho.
+
+O QUE O INSTALADOR JA TRAZ
+  Node.js, PHP (com o runtime do Visual C++), a extensao do Chrome e as chaves do banco. Nao precisa
+  instalar mais nada alem do Google Chrome (se faltar, ele baixa).
+
+SE ALGO NAO FUNCIONAR
+  Abra o atalho "Verificar Monitor PC" (ou diagnostico.cmd na pasta instalada). Ele mostra, item por item,
+  o que esta OK e o que falhou, com a dica de como resolver. Mande uma foto dessa tela.
+
+LEMBRETES
+  - So UM Monitor PC pode rodar por vez. Desligue o do computador antigo (botao "Parar ciclo" e feche a janela),
+    senao as mesmas compras sao abertas em dobro e o Comprasnet recusa acessos.
+  - O painel (http://127.0.0.1:8080) so abre DENTRO do computador onde o Monitor PC esta instalado.
+    Em um servidor, entre pela Area de Trabalho Remota; abrir 127.0.0.1 no SEU computador nao funciona.
+  - Na Area de Trabalho Remota, DESCONECTE (feche a janela) em vez de "Sair": o Chrome precisa da sessao aberta.
+  - Para subir sozinho quando o servidor ligar, responda S na pergunta de iniciar com o Windows e configure o
+    login automatico do usuario do servidor.
+
+SEGURANCA
+  Este pacote contem a chave de servico do Supabase. Nao envie por e-mail, nao coloque em nuvem publica,
+  nao suba no git. Depois de instalar, apague o ZIP e a pasta extraida.
+
+ATUALIZAR / REMOVER
+  Rode o INSTALAR.cmd de um pacote novo por cima: config.json, chaves e historico sao mantidos.
+  Para remover: desinstalar.cmd na pasta instalada.

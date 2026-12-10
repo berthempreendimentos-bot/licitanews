@@ -51,6 +51,47 @@ A extensão da pasta `extension` (v1.3.0+) é a que se conecta ao Monitor PC. De
   - Esses tempos são o *alvo*. A capacidade é de ~3 a 4 compras por minuto (6 vagas); se houver mais prioritárias que isso, o ciclo divide o tempo entre os grupos na mesma proporção, sem deixar nenhum parado. Dá para ajustar no `config.json`: `revisita_alta_min`, `revisita_ativa_min`, `revisita_demais_min`, `mencao_dias`.
 - Uma mesma compra nunca é aberta de novo antes de 1 min.
 
+## Rodar em outro computador (servidor / VPN)
+
+O Monitor PC não depende do computador de origem: dá para deixá-lo num servidor Windows ligado direto. O jeito mais fácil é o **instalador**, que leva tudo junto (Node, PHP com o runtime do Visual C++, a extensão do Chrome e as chaves do banco).
+
+### Gerar o instalador (no computador de origem)
+
+```
+cd monitor-pc
+node instalador\montar.mjs
+```
+
+Cria, em `C:\PEPPACORP-Instalador` (fora do projeto de propósito):
+
+- `PEPPACORP-MonitorPC-Setup.exe`: aplicativo único (auto-extraível), é só copiar para o servidor e abrir;
+- `PEPPACORP-MonitorPC-Instalador.zip`: o mesmo conteúdo em ZIP (extraia e rode `INSTALAR.cmd`), caso o antivírus barre o .exe.
+
+> **O pacote contém a chave de serviço do Supabase.** Não coloque no git, no Drive, em e-mail nem em link público; apague depois de instalar.
+
+### Instalar (no servidor)
+
+1. Abra o `.exe` (ou o `INSTALAR.cmd` do ZIP). Não precisa ser administrador. Ele instala em `C:\PEPPACORP\MonitorPC`, confere o Windows (10 ou Server 2016+), instala o Chrome se faltar e roda uma **verificação** item por item.
+2. Siga a tela da extensão: o Chrome abre em `chrome://extensions`; ligue o *Modo do desenvolvedor*, clique em *Carregar sem compactação* e cole o caminho (já copiado). Depois, na página do PEPPACORP, clique em **Conectar extensão**. A extensão do outro PC não vale: ela fica guardada no Chrome de cada computador.
+3. Entre no Comprasnet (gov.br) nesse Chrome, uma vez.
+4. Abra o atalho **PEPPACORP Monitor PC** da Área de Trabalho. Para subir sozinho ao ligar o servidor, responda *S* na pergunta do instalador e configure o login automático do usuário. Acesse por Área de Trabalho Remota e **desconecte** (não faça "Sair"): o Chrome precisa da sessão aberta.
+5. **Desligue o Monitor PC do computador antigo** (botão "Parar ciclo" e feche o `iniciar.cmd`): dois ciclos ao mesmo tempo abrem as mesmas compras em dobro e o Comprasnet recusa acessos em excesso.
+
+Se algo não funcionar, abra **Verificar Monitor PC** (ou `diagnostico.cmd`): ele mostra o que está OK e o que falhou (Windows, Node, chaves, Supabase, Chrome, extensão, PHP, painel, portas), com a dica de como resolver. Instalar de novo por cima atualiza os arquivos e mantém o `config.json`, as chaves e o histórico; `desinstalar.cmd` remove tudo.
+
+O painel só responde dentro do próprio servidor (`127.0.0.1`, sem senha, por segurança): abrir `http://127.0.0.1:8080` no *seu* computador não funciona; use a Área de Trabalho Remota. Se a porta 8080 estiver ocupada, troque `painel_porta`. Em servidor sem tela, ponha `"abrir_painel": false` no `config.json`.
+
+### Instalar à mão (sem o instalador)
+
+Copie a pasta `monitor-pc` (pode apagar `perfil`), instale [Node.js](https://nodejs.org) 22+, Google Chrome e o *Visual C++ Redistributable 2015-2022 x64* (<https://aka.ms/vs/17/release/vc_redist.x64.exe>; sem ele o PHP do painel não abre). Crie `monitor-pc\.env.local` com duas linhas (as mesmas do `.env.local` do projeto):
+
+```
+NEXT_PUBLIC_SUPABASE_URL=...
+SUPABASE_SERVICE_ROLE_KEY=...
+```
+
+Depois siga os passos 2 a 5 acima, trocando o atalho por `iniciar.cmd` (e `registrar-inicializacao.cmd` para abrir ao entrar no Windows). Se o painel não abrir, o `iniciar.cmd` explica o motivo e o monitoramento segue sem ele (log em `estado\painel.log`).
+
 ## Ficar ininterrupto
 
 - O Monitor PC religa o Chrome se ele for fechado, e o `iniciar.cmd` reabre o Monitor PC se o processo cair.
@@ -62,7 +103,7 @@ A extensão da pasta `extension` (v1.3.0+) é a que se conecta ao Monitor PC. De
 
 - **Um ciclo só.** Não deixe o ciclo ligado em outro lugar ao mesmo tempo (o botão "Iniciar ciclo" da página do PEPPACORP, ou outro PC): as mesmas compras abririam em dobro e o Comprasnet recusa acessos em excesso. Com o Monitor PC conectado, a extensão recusa o ciclo da página e mostra um aviso.
 - A ponte só aceita conexão deste PC (127.0.0.1) e só da extensão do navegador, nunca de uma página da web. Se a porta 8787 estiver ocupada, troque `porta_extensao` no `config.json` e, na extensão, grave a mesma porta (`chrome.storage.local.set({peppa_pc_porta: NNNN})` no console do service worker).
-- O `config.json` não guarda senhas nem chaves. A leitura do Supabase usa o `.env.local` do projeto (`supabase_env`).
+- O `config.json` não guarda senhas nem chaves. A leitura do Supabase usa o `.env.local` do projeto (`supabase_env`) ou, se ele não existir, o `.env.local` dentro da pasta do Monitor PC.
 
 ## Teste
 
@@ -78,5 +119,8 @@ A extensão da pasta `extension` (v1.3.0+) é a que se conecta ao Monitor PC. De
 | `vigia/navegador.mjs` | Acha o Chrome/Edge, confere se está aberto e o liga minimizado |
 | `vigia/banco.mjs` | Lê as compras e a contagem de mensagens no Supabase |
 | `vigia/estado.mjs`, `vigia/acordado.ps1` | Arquivos de estado e comandos da tela; manter o Windows acordado |
+| `vigia/verificar.mjs`, `diagnostico.cmd` | Verificação item por item deste computador (Windows, chaves, Supabase, Chrome, PHP, painel, portas) |
+| `instalador/` | Gera o instalador (`montar.mjs`) e o que vai dentro dele (`instalar.ps1`, `INSTALAR.cmd`, `LEIA-ME.txt`) |
+| `desinstalar.cmd` | Remove o Monitor PC deste computador |
 | `painel/index.php`, `painel/api.php` | Tela de acompanhamento |
 | `estado/` | Gerada em execução: `estado.json`, `log.txt`, comandos |
