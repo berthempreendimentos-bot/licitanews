@@ -1,7 +1,7 @@
 "use client";
 
 import { db } from "./store";
-import { alertaCorrespondeConfig, alertasDaEmpresa, classifyMessage, disparosPara, enriquecer, eventoNoPeriodo, findMention, horaDaMensagemMs, mensagemRecente, resolverIds, watchTerms } from "./monitor";
+import { alertaCorrespondeConfig, alertasDaEmpresa, classifyMessage, disparosPara, enriquecer, eventoNoPeriodo, findMention, horaDaMensagemMs, mensagemAntigaDemais, mensagemRecente, resolverIds, watchTerms } from "./monitor";
 import { nowIso } from "./format";
 import type { Alert, ChatMessage, Disparo, Empresa, Pregao } from "./types";
 
@@ -37,7 +37,7 @@ export function ingestLocal(pregao: Pregao, mensagens: Omit<ChatMessage, "evento
     if (d) disparos.push(d);
     if (termo || ev) {
       const tipoAlerta = termo ? "Menção" : ev!.evento;
-      if (alertaCorrespondeConfig(tipoAlerta, cfg.eventos) && eventoNoPeriodo(tipoAlerta, cfg, { ...m, created_at: nowIso() })) {
+      if (alertaCorrespondeConfig(tipoAlerta, cfg.eventos) && eventoNoPeriodo(tipoAlerta, cfg, { ...m, created_at: nowIso() }) && !mensagemAntigaDemais(m)) {
         alerts.push({
           id: `alert:${m.id}`,
           tipo: tipoAlerta,
@@ -97,6 +97,7 @@ export function incluirAnteriores(evento: string, empresa: Empresa, aceita?: (m:
     const tipo = termo ? "Menção" : ev?.evento;
     if (!tipo || tipo !== evento) continue;
     if (aceita && !aceita(m)) continue;
+    if (mensagemAntigaDemais(m)) continue;
     novos.push({
       id,
       tipo,
@@ -122,6 +123,7 @@ export function retroSearch(term: string) {
 
   for (const m of db.get("chat_messages")) {
     if (!findMention(m.texto, searchTerms)) continue;
+    if (mensagemAntigaDemais(m)) continue;
     alerts.push({
       id: `alert:${m.id}:${term.toLowerCase()}`,
       tipo: "Menção",

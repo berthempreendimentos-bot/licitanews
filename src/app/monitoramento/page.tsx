@@ -7,7 +7,7 @@ import { Empty, PageHeader, StatCard } from "@/components/ui";
 import { corEvento, EventoTag } from "@/components/EventoTag";
 import { TextoComDestaque } from "@/components/TextoComDestaque";
 import { db, newId, useCollection, useEmpresa } from "@/lib/store";
-import { alertaCorrespondeConfig, alertasDaEmpresa, codigoCompraFromLink, comprasnetUrl, itemDoTexto, orgaoPregao, parseCodigoCompra, pncpFromLink, rotuloRemetente, tituloPregao, findMention, watchTerms } from "@/lib/monitor";
+import { alertaAntigo, alertaCorrespondeConfig, alertasDaEmpresa, codigoCompraFromLink, comprasnetUrl, itemDoTexto, orgaoPregao, parseCodigoCompra, pncpFromLink, rotuloRemetente, tituloPregao, findMention, watchTerms } from "@/lib/monitor";
 import { rotuloSituacaoMonitoramento } from "@/lib/monitor";
 import { abrirNoComprasnet } from "@/lib/extensao";
 import { supabase } from "@/lib/supabase";
@@ -373,7 +373,7 @@ export default function Monitoramento() {
   const { items: alerts } = useCollection("alerts");
   const { empresa } = useEmpresa();
   const cfg = alertasDaEmpresa(empresa);
-  const alertsConfigurados = alerts.filter((a) => alertaCorrespondeConfig(a.tipo, cfg.eventos));
+  const alertsConfigurados = alerts.filter((a) => alertaCorrespondeConfig(a.tipo, cfg.eventos) && !alertaAntigo(a));
   const [admin, setAdmin] = useState(false);
   useEffect(() => {
     supabase?.auth.getUser().then(({ data }) => setAdmin(data.user?.app_metadata?.role === "admin"));

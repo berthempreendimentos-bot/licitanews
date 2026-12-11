@@ -106,6 +106,33 @@ export function alertaVisivel(tipo: string, eventos: string[]): boolean {
   return ehEventoDeChat ? alertaCorrespondeConfig(tipo, eventos) : true;
 }
 
+/** Alertas de mensagens do chat com mais de 4 dias (antes de hoje) não são criados nem mostrados. */
+export const DIAS_MAXIMOS_ALERTA = 4;
+
+/** Início do primeiro dia que ainda vale: hoje menos 4 dias, à meia-noite. */
+export function limiteIdadeAlertaMs(agora = Date.now()): number {
+  const d = new Date(agora);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime() - DIAS_MAXIMOS_ALERTA * 24 * 60 * 60 * 1000;
+}
+
+/** A mensagem é antiga demais para virar alerta? (hora desconhecida = não é antiga) */
+export function mensagemAntigaDemais(m: { id?: string; texto?: string | null; data_hora?: string | null; created_at?: string | null }, agora = Date.now()): boolean {
+  const t = horaDaMensagemMs(m);
+  return t !== null && t < limiteIdadeAlertaMs(agora);
+}
+
+/**
+ * O alerta de chat é de uma mensagem antiga demais? O dia vem do id das mensagens lidas da tela
+ * (`<compra>:chat_AAAAMMDD…`); nos demais usa a data do alerta. Alertas que não são de chat (documentos) nunca são antigos.
+ */
+export function alertaAntigo(a: { id: string; tipo: string; created_at: string }, agora = Date.now()): boolean {
+  if (!(a.tipo === "Pregoeiro" || EVENTOS_ALERTA.includes(a.tipo))) return false;
+  const dia = a.id.match(/:chat_(\d{4})(\d{2})(\d{2})/);
+  const t = dia ? Date.parse(`${dia[1]}-${dia[2]}-${dia[3]}T12:00:00`) : Date.parse(a.created_at);
+  return !Number.isNaN(t) && t < limiteIdadeAlertaMs(agora);
+}
+
 /**
  * O alerta deste tipo vale para esta mensagem? Cada evento escolhido pode valer só "de hoje em diante"
  * (config.eventos_desde[evento] = data) ou incluir as mensagens anteriores (sem data / "tudo").

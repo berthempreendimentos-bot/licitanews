@@ -17,7 +17,7 @@ import { CicloAdminAuto } from "./CicloAdminAuto";
 import { BotaoSair } from "./BotaoSair";
 import { IAStatus } from "./IAStatus";
 import { useCollection, useEmpresa } from "@/lib/store";
-import { alertaCorrespondeConfig, alertasDaEmpresa } from "@/lib/monitor";
+import { alertaAntigo, alertasDaEmpresa, alertaVisivel } from "@/lib/monitor";
 import { useAdmin } from "@/lib/useAdmin";
 
 /** admin: só aparece para administradores. */
@@ -62,7 +62,7 @@ function Sidebar({ onNavigate, collapsed }: { onNavigate?: () => void; collapsed
   const { items: alerts } = useCollection("alerts");
   const { empresa } = useEmpresa();
   const cfg = alertasDaEmpresa(empresa);
-  const unread = alerts.filter((a) => !a.lido && alertaCorrespondeConfig(a.tipo, cfg.eventos)).length;
+  const unread = alerts.filter((a) => !a.lido && alertaVisivel(a.tipo, cfg.eventos) && !alertaAntigo(a)).length;
   const admin = useAdmin();
   return (
     <div className="flex h-full flex-col bg-brand py-5">

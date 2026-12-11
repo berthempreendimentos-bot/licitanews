@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { serviceClient } from "@/lib/supabase";
 import { ehAdmin } from "@/lib/adminServidor";
-import { alertaCorrespondeConfig, alertasDaEmpresa, classifyMessage, disparosPara, enriquecer, eventoNoPeriodo, findMention, hashTexto, mensagemRecente, mesmaMensagem, normalizeRawMessage, resolverIds, suspensaoConfirmada, watchTerms } from "@/lib/monitor";
+import { alertaCorrespondeConfig, alertasDaEmpresa, classifyMessage, disparosPara, enriquecer, eventoNoPeriodo, findMention, hashTexto, mensagemAntigaDemais, mensagemRecente, mesmaMensagem, normalizeRawMessage, resolverIds, suspensaoConfirmada, watchTerms } from "@/lib/monitor";
 import type { Alert, AlertasChat, ChatMessage, Disparo, Empresa, Pregao } from "@/lib/types";
 
 type Linha = { user_id: string; collection: string; id: string; data: unknown };
@@ -225,7 +225,7 @@ async function processar(
     if (disparo) disparos.push(disparo);
     if (termo || ev) {
       const tipoAlerta = termo ? "Menção" : ev!.evento;
-      if (alertaCorrespondeConfig(tipoAlerta, cfg.eventos) && eventoNoPeriodo(tipoAlerta, cfg, full)) {
+      if (alertaCorrespondeConfig(tipoAlerta, cfg.eventos) && eventoNoPeriodo(tipoAlerta, cfg, full) && !mensagemAntigaDemais(m)) {
         const alert: Alert = {
           id: `alert:${full.id}`,
           tipo: tipoAlerta,
@@ -252,6 +252,7 @@ async function processar(
     suspensao &&
     alertaCorrespondeConfig("SUSPENSÃO", cfg.eventos) &&
     eventoNoPeriodo("SUSPENSÃO", cfg, { ...suspensao, created_at: now }) &&
+    !mensagemAntigaDemais(suspensao) &&
     classifyMessage(suspensao.texto)?.evento !== "SUSPENSÃO"
   ) {
     const alert: Alert = {
